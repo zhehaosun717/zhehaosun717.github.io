@@ -10,6 +10,12 @@
 
 import * as THREE from 'three';
 
+// '#rrggbb' -> [r, g, b] in 0..1, used as-is by the shaders (no colour-space conversion)
+function hexToRaw(hex) {
+  const n = parseInt(String(hex).replace('#', ''), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
 class ShaderBackground {
   constructor() {
     this.canvas = document.getElementById('three-canvas');
@@ -102,17 +108,11 @@ class ShaderBackground {
    * MIT License, Copyright (c) 2024 HASHIMOTO Takuma
    * ============================================================================ */
   createFluidSim() {
+    this.fluidParams = null;
     const gl = this.renderer.getContext();
     const canFloat =
       this.renderer.capabilities.isWebGL2 &&
       (gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
-    // Dye palette: #39C5BB teal, cosmic violet, rose magenta, champagne gold
-    this.fluidStops = [
-      [0.224, 0.773, 0.733],
-      [0.52, 0.28, 0.92],
-      [0.9, 0.28, 0.62],
-      [0.95, 0.76, 0.38],
-    ];
     this.fluidBlank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
     this.fluidBlank.needsUpdate = true;
     if (!canFloat) {
@@ -131,6 +131,20 @@ class ShaderBackground {
       curlStrength: 28,
       splatRadius: 0.0018,
       dt: 0.016,
+      // Dye (the coloured smoke)
+      dyePerPixel: 0.011, // dye added per pixel of pointer travel
+      dyeMax: 0.45, // cap per frame
+      paletteSpeed: 0.09, // palette stops per second
+      palette: ['#39c5bb', '#8547eb', '#e6479e', '#f2c261'],
+      // How the backdrop uses the fluid
+      warp: 0.00032, // silk displacement per unit of velocity
+      velocityLimit: 220, // soft limit on velocity before warping
+      dyeGain: 1.4, // soft ceiling curve; higher = saturates sooner
+      dyeBrightness: 0.55, // base brightness of the smoke
+      dyeOnFilaments: 0.45, // extra brightness where silk filaments are
+      dyeOnCrests: 0.35, // extra brightness on silk crests
+      trailGlow: 1.6, // how strongly the smoke lights up the silk colours
+      silkSwirl: 0.35, // how much the smoke swirls the silk folds
     };
 
     const opts = {
@@ -407,15 +421,20 @@ class ShaderBackground {
       f.velocity.swap();
 
       // Dye cycles through the site palette (teal, cyan, violet, magenta, gold)
+      const key = P.palette.join();
+      if (key !== this._paletteKey) {
+        this._paletteKey = key;
+        this.fluidStops = P.palette.map(hexToRaw);
+      }
       const stops = this.fluidStops;
-      const ph = (elapsed * 0.09) % stops.length;
+      const ph = (elapsed * P.paletteSpeed) % stops.length;
       const i0 = Math.floor(ph);
       const a = stops[i0];
       const b = stops[(i0 + 1) % stops.length];
       const u = ph - i0;
       const mixc = (j) => a[j] + (b[j] - a[j]) * u;
       // Dye follows distance travelled, so a resting pointer adds nothing
-      const k = Math.min(0.45, distPx * 0.011);
+      const k = Math.min(P.dyeMax, distPx * P.dyePerPixel);
       f.dyeColor.set(mixc(0) * k, mixc(1) * k, mixc(2) * k);
       m.splat.uniforms.uTarget.value = f.density.read.texture;
       m.splat.uniforms.color.value = f.dyeColor;
@@ -464,6 +483,18 @@ class ShaderBackground {
    * ============================================================================ */
   createSilkFluidBackdrop() {
     const geo = new THREE.PlaneGeometry(2, 2);
+    // Backdrop colours and levels (tunable)
+    this.bgParams = {
+      abyss: '#03050a', // edge of the page
+      deep: '#050912', // centre of the page
+      teal: '#39c5bb',
+      violet: '#8547eb',
+      magenta: '#e6479e',
+      gold: '#f2c261',
+      aurora: 1.0, // overall strength of the silk aurora
+      vignette: 0.35,
+      exposure: 1.1,
+    };
     this.backdropUniforms = {
       uTime: { value: 0 },
       uScroll: { value: 0 },
@@ -472,6 +503,22 @@ class ShaderBackground {
       uFluidDye: { value: null },
       uFluidVel: { value: null },
       uAspect: { value: window.innerWidth / window.innerHeight },
+      uAbyss: { value: new THREE.Vector3() },
+      uDeep: { value: new THREE.Vector3() },
+      uTeal: { value: new THREE.Vector3() },
+      uViolet: { value: new THREE.Vector3() },
+      uMagenta: { value: new THREE.Vector3() },
+      uGold: { value: new THREE.Vector3() },
+      uAurora: { value: 1 },
+      uVignette: { value: 0.35 },
+      uWarp: { value: 0 },
+      uVelLimit: { value: 1 },
+      uDyeGain: { value: 1 },
+      uDyeBright: { value: 0 },
+      uDyeFil: { value: 0 },
+      uDyeCrest: { value: 0 },
+      uTrailGlow: { value: 1 },
+      uSilkSwirl: { value: 0 },
     };
 
     const mat = new THREE.ShaderMaterial({
@@ -494,6 +541,22 @@ class ShaderBackground {
         uniform sampler2D uFluidDye;
         uniform sampler2D uFluidVel;
         uniform float uAspect;
+        uniform vec3 uAbyss;
+        uniform vec3 uDeep;
+        uniform vec3 uTeal;
+        uniform vec3 uViolet;
+        uniform vec3 uMagenta;
+        uniform vec3 uGold;
+        uniform float uAurora;
+        uniform float uVignette;
+        uniform float uWarp;
+        uniform float uVelLimit;
+        uniform float uDyeGain;
+        uniform float uDyeBright;
+        uniform float uDyeFil;
+        uniform float uDyeCrest;
+        uniform float uTrailGlow;
+        uniform float uSilkSwirl;
         varying vec2 vUv;
 
         // 4-iteration cosine domain warp for liquid-silk internal filaments
@@ -531,20 +594,20 @@ class ShaderBackground {
 
           // The fluid's velocity field pushes the silk around (soft-limited)
           vec2 fluidVel = texture2D(uFluidVel, vUv).xy;
-          fluidVel /= 1.0 + length(fluidVel) / 220.0;
+          fluidVel /= 1.0 + length(fluidVel) / uVelLimit;
 
-          vec2 baseFlow = p + vec2(0.0, uScroll * 0.85) - fluidVel * 0.00032;
+          vec2 baseFlow = p + vec2(0.0, uScroll * 0.85) - fluidVel * uWarp;
           vec2 w0 = silkWarp(baseFlow, t);
 
           // Fluid dye (coloured smoke left by the pointer)
-          vec3 dye = 1.0 - exp(-texture2D(uFluidDye, vUv).rgb * 1.4); // soft ceiling, never blows out to white
-          float dyeAmt = clamp(max(dye.r, max(dye.g, dye.b)) * 1.6, 0.0, 1.0);
+          vec3 dye = 1.0 - exp(-texture2D(uFluidDye, vUv).rgb * uDyeGain); // soft ceiling, never blows out to white
+          float dyeAmt = clamp(max(dye.r, max(dye.g, dye.b)) * uTrailGlow, 0.0, 1.0);
           float trailCore  = dyeAmt;
           float trailHalo  = clamp(dyeAmt * 0.8, 0.0, 1.0);
           float wakeEnv    = dyeAmt;
 
           // Second pass: fluid wake gently pushes & swirls the silk folds
-          vec2 w = w0 + vec2(sin(w0.y * 2.5 + t), cos(w0.x * 2.5 - t)) * (wakeEnv * 0.35);
+          vec2 w = w0 + vec2(sin(w0.y * 2.5 + t), cos(w0.x * 2.5 - t)) * (wakeEnv * uSilkSwirl);
 
           // Sculptural silk folds + flowing liquid-silk ribbons
           float fold1 = sin(w.x * 1.65 - w.y * 1.25 + t * 0.22) * 0.5 + 0.5;
@@ -557,23 +620,23 @@ class ShaderBackground {
           float silkFilaments = pow(filamentWave1, 3.8) * 0.65 + pow(filamentWave2, 4.5) * 0.50;
 
           // Base deep space
-          vec3 abyssBase = vec3(0.012, 0.018, 0.040);
-          vec3 deepSpace = vec3(0.020, 0.034, 0.072);
+          vec3 abyssBase = uAbyss;
+          vec3 deepSpace = uDeep;
           vec3 col = mix(deepSpace, abyssBase, smoothstep(0.0, 1.35, r2));
 
-          vec3 mikuTeal      = vec3(0.224, 0.773, 0.733); // #39C5BB
-          vec3 cosmicViolet  = vec3(0.520, 0.280, 0.920);
-          vec3 roseMagenta   = vec3(0.900, 0.280, 0.620);
-          vec3 champagneGold = vec3(0.950, 0.760, 0.380);
+          vec3 mikuTeal      = uTeal;
+          vec3 cosmicViolet  = uViolet;
+          vec3 roseMagenta   = uMagenta;
+          vec3 champagneGold = uGold;
 
           // ── Ambient Multi-Chromatic Silk Aurora ──
           float centerCalm = mix(0.26, 1.0, smoothstep(0.08, 0.65, r2));
           float bgPhase = fold1 * 0.42 + fold2 * 0.35 + p.x * 0.22 - p.y * 0.18 - uScroll * 0.35 + t * 0.05;
           vec3 bgSpectrum = iridescentSpectrum(bgPhase);
 
-          col += mix(mikuTeal * 0.55, cosmicViolet * 0.65, fold2) * fold1 * 0.28 * centerCalm;
-          col += mix(mikuTeal, bgSpectrum, 0.62) * silkCrest * 0.48 * centerCalm;
-          col += bgSpectrum * silkFilaments * 0.32 * centerCalm;
+          col += mix(mikuTeal * 0.55, cosmicViolet * 0.65, fold2) * fold1 * 0.28 * centerCalm * uAurora;
+          col += mix(mikuTeal, bgSpectrum, 0.62) * silkCrest * 0.48 * centerCalm * uAurora;
+          col += bgSpectrum * silkFilaments * 0.32 * centerCalm * uAurora;
 
           // ── Woven Iridescent Silk Wake (100% C-infinity continuous phase, zero fract() wrap seams) ──
           float wakePhase = fold1 * 0.65 - fold2 * 0.45 + (w.x - w.y) * 0.18 + trailCore * 0.28 + t * 0.08;
@@ -592,7 +655,7 @@ class ShaderBackground {
           vec3 filamentColor = mix(mikuTeal, champagneGold, fold2 * 0.65);
 
           // 3b) The dye itself, lit by the silk structure
-          col += dye * (0.55 + 0.45 * silkFilaments + 0.35 * silkCrest);
+          col += dye * (uDyeBright + uDyeFil * silkFilaments + uDyeCrest * silkCrest);
           col += mix(filamentColor, wakeSpec1, 0.5) * silkFilaments * wakeEnv * 0.88;
 
           // 4) Live cursor silk-prism glow — 100% concentric with cursor dot (mp)
@@ -606,7 +669,7 @@ class ShaderBackground {
                 + haloSpectrum * prismHalo * 0.14) * uPointerStrength;
 
           // Vignette & anti-banding dither
-          col *= 1.0 - smoothstep(0.55, 1.85, r2) * 0.35;
+          col *= 1.0 - smoothstep(0.55, 1.85, r2) * uVignette;
           float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
           col += dither * (1.5 / 255.0);
 
@@ -927,6 +990,31 @@ class ShaderBackground {
     this.backdropUniforms.uPointerStrength.value = this.pointerStrength;
     this.backdropUniforms.uFluidDye.value = fluidTex.dye;
     this.backdropUniforms.uFluidVel.value = fluidTex.velocity;
+    const BP = this.bgParams;
+    if (BP) {
+      const u = this.backdropUniforms;
+      u.uAbyss.value.fromArray(hexToRaw(BP.abyss));
+      u.uDeep.value.fromArray(hexToRaw(BP.deep));
+      u.uTeal.value.fromArray(hexToRaw(BP.teal));
+      u.uViolet.value.fromArray(hexToRaw(BP.violet));
+      u.uMagenta.value.fromArray(hexToRaw(BP.magenta));
+      u.uGold.value.fromArray(hexToRaw(BP.gold));
+      u.uAurora.value = BP.aurora;
+      u.uVignette.value = BP.vignette;
+      this.renderer.toneMappingExposure = BP.exposure;
+    }
+    const FP = this.fluidParams;
+    if (FP) {
+      const u = this.backdropUniforms;
+      u.uWarp.value = FP.warp;
+      u.uVelLimit.value = FP.velocityLimit;
+      u.uDyeGain.value = FP.dyeGain;
+      u.uDyeBright.value = FP.dyeBrightness;
+      u.uDyeFil.value = FP.dyeOnFilaments;
+      u.uDyeCrest.value = FP.dyeOnCrests;
+      u.uTrailGlow.value = FP.trailGlow;
+      u.uSilkSwirl.value = FP.silkSwirl;
+    }
 
     this.particleUniforms.uTime.value = elapsed;
     this.particleUniforms.uScroll.value = sp;
