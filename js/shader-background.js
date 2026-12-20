@@ -120,31 +120,32 @@ class ShaderBackground {
       return;
     }
 
-    const rows = this.isMobile ? 144 : 256;
+    // Motion values follow andersonmancini.dev: a coarse grid, little curl and
+    // a quick fade give soft clouds instead of fine curling filaments.
     this.fluidParams = {
-      rows,
-      densityDissipation: 0.984,
-      velocityDissipation: 0.985,
-      velocityAcceleration: 10.0,
-      pressureDissipation: 0.9,
-      pressureIterations: this.isWeakDevice ? 10 : 20,
-      curlStrength: 28,
-      splatRadius: 0.0018,
+      rows: 64,
+      densityDissipation: 0.96,
+      velocityDissipation: 0.96,
+      velocityAcceleration: 4,
+      pressureDissipation: 0.7,
+      pressureIterations: 2,
+      curlStrength: 2,
+      splatRadius: 0.0015,
       dt: 0.016,
       // Dye (the coloured smoke)
-      dyePerPixel: 0.011, // dye added per pixel of pointer travel
-      dyeMax: 0.45, // cap per frame
-      paletteSpeed: 0.09, // palette stops per second
-      palette: ['#39c5bb', '#8547eb', '#e6479e', '#f2c261'],
+      dyePerPixel: 0.033, // dye added per pixel of pointer travel
+      dyeMax: 0.77, // cap per frame
+      paletteSpeed: 0, // palette stops per second (0 = stay on the first colour)
+      palette: ['#7965c1', '#e3d095', '#39c5bb', '#483aa0'],
       // How the backdrop uses the fluid
-      warp: 0.00032, // silk displacement per unit of velocity
-      velocityLimit: 220, // soft limit on velocity before warping
-      dyeGain: 1.4, // soft ceiling curve; higher = saturates sooner
-      dyeBrightness: 0.55, // base brightness of the smoke
-      dyeOnFilaments: 0.45, // extra brightness where silk filaments are
-      dyeOnCrests: 0.35, // extra brightness on silk crests
-      trailGlow: 1.6, // how strongly the smoke lights up the silk colours
-      silkSwirl: 0.35, // how much the smoke swirls the silk folds
+      warp: 0.001, // silk displacement per unit of velocity
+      velocityLimit: 35, // soft limit on velocity before warping
+      dyeGain: 1.35, // soft ceiling curve; higher = saturates sooner
+      dyeBrightness: 0.3, // base brightness of the smoke
+      dyeOnFilaments: 0.33, // extra brightness where silk filaments are
+      dyeOnCrests: 0.33, // extra brightness on silk crests
+      trailGlow: 0.35, // how strongly the smoke lights up the silk colours
+      silkSwirl: 0.33, // how much the smoke swirls the silk folds
     };
 
     const opts = {
@@ -485,21 +486,21 @@ class ShaderBackground {
     const geo = new THREE.PlaneGeometry(2, 2);
     // Backdrop colours and levels (tunable)
     this.bgParams = {
-      abyss: '#03050a', // edge of the page
-      deep: '#050912', // centre of the page
+      abyss: '#04081a', // edge of the page
+      deep: '#080f26', // centre of the page
       teal: '#39c5bb',
-      violet: '#8547eb',
-      magenta: '#e6479e',
-      gold: '#f2c261',
-      aurora: 1.0, // overall strength of the silk aurora
-      rainbow: 1.0, // 1 = full built-in rainbow (includes red/pink), 0 = only the four colours above
+      violet: '#7965c1',
+      magenta: '#483aa0',
+      gold: '#e3d095',
+      aurora: 1.33, // overall strength of the silk aurora
+      rainbow: 0, // 1 = full built-in rainbow (includes red/pink), 0 = only the four colours above
       particleTeal: '#39c5bb',
-      particleGold: '#f5c761',
-      particleViolet: '#a87afa',
-      particleRose: '#f273ad',
+      particleGold: '#e3d095',
+      particleViolet: '#7965c1',
+      particleRose: '#7965c1',
       particleExcited: '#73faeb', // particles near the pointer
-      vignette: 0.35,
-      exposure: 1.1,
+      vignette: 0.33,
+      exposure: 1.0,
     };
     this.backdropUniforms = {
       uTime: { value: 0 },
