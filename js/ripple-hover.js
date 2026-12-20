@@ -27,30 +27,34 @@
   // Defaults; window.__RIPPLE_CONFIG (test harness only) may override.
   const CFG = Object.assign(
     {
-      model: 'analytic', // 'analytic' | 'sim'
-      trigger: 'move', // 'enter' | 'move' | 'swipe'
       strength: 1, // displacement multiplier
       specular: true, // faint highlight on wave crests
       tilt: false, // the old 3D tilt of the image box
-      moveSpacing: 70, // px of pointer travel between ripples ('move')
-      swipeSpeed: 900, // px/s needed to trigger ('swipe')
+      moveSpacing: 110, // px of pointer travel between ripples
     },
     window.__RIPPLE_CONFIG || {}
   );
 
   // Wave shape, in CSS pixels and seconds.
-  const WAVE = {
-    speed: 150, // ring travel speed
-    wavelength: 26,
-    width0: 18, // packet half-width at birth
-    widthGrow: 34, // packet widening per second (dispersion look)
-    decay: 1.7, // amplitude e-folding rate per second
-    spread: 70, // radial falloff distance
-    life: 3.2, // seconds until a ripple is dropped
-    refract: 26, // px of image shift per unit slope
-  };
+  const WAVE = Object.assign(
+    {
+      speed: 170, // ring travel speed
+      wavelength: 44,
+      width0: 26, // packet half-width at birth
+      widthGrow: 40, // packet widening per second (dispersion look)
+      decay: 2.2, // amplitude e-folding rate per second
+      spread: 110, // radial falloff distance
+      life: 2.4, // seconds until a ripple is dropped
+      refract: 20, // px of image shift per unit slope
+    },
+    CFG.wave || {}
+  );
   const MAX_DROPS = isWeak ? 6 : 16;
-  const DPR = Math.min(window.devicePixelRatio || 1, isWeak ? 1 : 1.5);
+  const dprNow = () => Math.min(window.devicePixelRatio || 1, isWeak ? 1 : 1.5);
+  // The img is drawn at CSS scale 1.1 (1.06 on hover) and the canvas copies that
+  // transform, so render the canvas at the largest scale: it is then only ever
+  // shrunk slightly by CSS, never stretched, and stays as sharp as the img.
+  const MEDIA_SCALE = 1.1;
 
   const VERT = `
 attribute vec2 aPos;
@@ -106,55 +110,6 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }`;
 
-  // Height-field simulation (model 'sim'): state texture R = h(t), G = h(t-1).
-  const FRAG_SIM_STEP = `
-precision highp float;
-varying vec2 vPx;
-uniform sampler2D uState;
-uniform vec2 uGrid;
-uniform vec4 uNew[4];
-uniform float uDamp;
-void main() {
-  vec2 uv = vPx / uGrid;
-  vec2 t = 1.0 / uGrid;
-  vec4 s = texture2D(uState, uv);
-  float n = texture2D(uState, uv + vec2(t.x, 0.0)).r + texture2D(uState, uv - vec2(t.x, 0.0)).r +
-            texture2D(uState, uv + vec2(0.0, t.y)).r + texture2D(uState, uv - vec2(0.0, t.y)).r;
-  float next = (n * 0.5 - s.g) * uDamp;
-  for (int i = 0; i < 4; i++) {
-    vec4 d = uNew[i];
-    if (d.w <= 0.0) continue;
-    float r = distance(vPx, d.xy);
-    next += d.w * exp(-(r * r) / (d.z * d.z));
-  }
-  gl_FragColor = vec4(next, s.r, 0.0, 1.0);
-}`;
-
-  const FRAG_SIM_DRAW = `
-precision highp float;
-varying vec2 vPx;
-uniform sampler2D uTex;
-uniform sampler2D uState;
-uniform vec2 uRes;
-uniform vec2 uGrid;
-uniform vec2 uOff;
-uniform vec2 uSize;
-uniform float uStrength;
-uniform float uSpec;
-void main() {
-  vec2 suv = vPx / uRes;
-  vec2 t = 1.0 / uGrid;
-  float cell = uRes.x / uGrid.x;
-  vec2 g = vec2(texture2D(uState, suv + vec2(t.x, 0.0)).r - texture2D(uState, suv - vec2(t.x, 0.0)).r,
-                texture2D(uState, suv + vec2(0.0, t.y)).r - texture2D(uState, suv - vec2(0.0, t.y)).r) / (2.0 * cell);
-  vec2 q = vPx - g * ${WAVE.refract.toFixed(1)} * uStrength;
-  vec2 uv = clamp((q - uOff) / uSize, 0.0, 1.0);
-  vec3 col = texture2D(uTex, uv).rgb;
-  float hl = max(dot(g, normalize(vec2(-0.6, -0.8))), 0.0);
-  col += uSpec * vec3(1.0, 0.96, 0.88) * pow(min(hl * 3.0, 1.0), 2.0) * 0.22 * uStrength;
-  gl_FragColor = vec4(col, 1.0);
-}`;
-
   function compile(gl, vs, fs) {
     const p = gl.createProgram();
     [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].forEach(([type, src]) => {
@@ -195,7 +150,6 @@ void main() {
       this.gl = null;
       this.lastPt = null;
       this.travel = 0;
-      this.lastDropAt = -1e9;
       this.tilt = { x: 0, y: 0, tx: 0, ty: 0 };
     }
 
@@ -205,34 +159,35 @@ void main() {
         const c = document.createElement('canvas');
         c.className = 'ripple-canvas';
         c.setAttribute('aria-hidden', 'true');
-        const gl =
-          (CFG.model === 'sim' && c.getContext('webgl2', { alpha: false, antialias: false })) ||
-          c.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: false });
+        const gl = c.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: false });
         if (!gl) throw new Error('no webgl');
         this.canvas = c;
         this.gl = gl;
-        this.isGL2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
         const buf = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, buf);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
         gl.enableVertexAttribArray(0);
         gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
         this.tex = makeTex(gl, gl.LINEAR);
-        if (CFG.model === 'sim') {
-          if (!this.isGL2 || !gl.getExtension('EXT_color_buffer_float')) throw new Error('no float targets');
-          this.step = compile(gl, VERT, FRAG_SIM_STEP);
-          this.draw = compile(gl, VERT, FRAG_SIM_DRAW);
-          this.state = [0, 1].map(() => {
-            const t = makeTex(gl, gl.LINEAR);
-            const fb = gl.createFramebuffer();
-            return { t, fb };
-          });
-          this.cur = 0;
-        } else {
-          this.draw = compile(gl, VERT, FRAG_ANALYTIC);
-        }
+        this.draw = compile(gl, VERT, FRAG_ANALYTIC);
         this.media.insertAdjacentElement('afterend', c);
         this.texReady = false;
+        // If the GPU drops the context, fall back to the plain image for good.
+        c.addEventListener('webglcontextlost', () => {
+          this.failed = true;
+          this.alive = false;
+          this.gl = null;
+          c.remove();
+        });
+        // Video: upload a texture only when the decoder has a new frame.
+        const m = this.media;
+        if (m.tagName === 'VIDEO' && 'requestVideoFrameCallback' in m) {
+          this.frameCb = () => {
+            this.newFrame = true;
+            m.requestVideoFrameCallback(this.frameCb);
+          };
+          m.requestVideoFrameCallback(this.frameCb);
+        }
       } catch (err) {
         this.failed = true;
         this.gl = null;
@@ -245,53 +200,106 @@ void main() {
     resize() {
       const w = this.box.clientWidth;
       const h = this.box.clientHeight;
-      if (w === this.w && h === this.h) return;
+      const dpr = dprNow() * MEDIA_SCALE;
+      if (w === this.w && h === this.h && dpr === this.dpr) return;
       this.w = w;
       this.h = h;
-      const gl = this.gl;
-      this.canvas.width = Math.max(1, Math.round(w * DPR));
-      this.canvas.height = Math.max(1, Math.round(h * DPR));
-      if (CFG.model === 'sim') {
-        this.grid = [Math.max(8, Math.round(w / 3)), Math.max(8, Math.round(h / 3))];
-        this.state.forEach((s) => {
-          gl.bindTexture(gl.TEXTURE_2D, s.t);
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, this.grid[0], this.grid[1], 0, gl.RGBA, gl.HALF_FLOAT, null);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, s.fb);
-          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, s.t, 0);
-          gl.clearColor(0, 0, 0, 1);
-          gl.clear(gl.COLOR_BUFFER_BIT);
-        });
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      }
+      this.dpr = dpr;
+      this.canvas.width = Math.max(1, Math.round(w * dpr));
+      this.canvas.height = Math.max(1, Math.round(h * dpr));
     }
 
     uploadMedia() {
       const m = this.media;
       const isVideo = m.tagName === 'VIDEO';
       if (isVideo ? m.readyState < 2 : !(m.complete && m.naturalWidth)) return false;
-      if (this.texReady && !isVideo) return true;
+      const mw = isVideo ? m.videoWidth : m.naturalWidth;
+      const mh = isVideo ? m.videoHeight : m.naturalHeight;
+      // Pre-scale the media to the exact pixel size it covers on the canvas, with the
+      // browser's high-quality resampler, so the resting canvas matches the img and
+      // showing or hiding the canvas causes no visible change in sharpness.
+      const s = Math.max(this.w / mw, this.h / mh);
+      const pw = Math.max(1, Math.round(mw * s * this.dpr));
+      const ph = Math.max(1, Math.round(mh * s * this.dpr));
+      const key = m.currentSrc + '|' + pw + 'x' + ph;
+      if (key !== this.texKey) this.texReady = false;
+      if (this.texReady && (!isVideo || (this.frameCb && !this.newFrame))) return true;
+      if (!isVideo) return this.uploadImage(m, key, pw, ph, mw, mh);
+      this.texKey = key;
+      this.newFrame = false;
+      if (!this.pre) {
+        this.pre = document.createElement('canvas');
+        this.preCtx = this.pre.getContext('2d');
+      }
+      if (this.pre.width !== pw || this.pre.height !== ph) {
+        this.pre.width = pw;
+        this.pre.height = ph;
+      }
+      const c = this.preCtx;
+      c.imageSmoothingEnabled = true;
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(m, 0, 0, pw, ph);
       const gl = this.gl;
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, m);
-      this.mw = isVideo ? m.videoWidth : m.naturalWidth;
-      this.mh = isVideo ? m.videoHeight : m.naturalHeight;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.pre);
+      this.mw = mw;
+      this.mh = mh;
       this.texReady = true;
       return true;
     }
 
+    // Images: resize off the main thread, then upload. Until the bitmap is ready
+    // the canvas stays hidden and the plain img shows; prewarm makes it ready early.
+    uploadImage(m, key, pw, ph, mw, mh) {
+      if (this.pending === key) return false;
+      if (this.bitmap && this.bitmapKey === key) {
+        const gl = this.gl;
+        gl.bindTexture(gl.TEXTURE_2D, this.tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.bitmap);
+        this.bitmap.close();
+        this.bitmap = null;
+        this.texKey = key;
+        this.mw = mw;
+        this.mh = mh;
+        this.texReady = true;
+        return true;
+      }
+      this.pending = key;
+      // Decoding from a Blob runs off the main thread; createImageBitmap(img) with a
+      // resize blocks it for ~50 ms. The fetch is served from the HTTP cache.
+      const opts = { resizeWidth: pw, resizeHeight: ph, resizeQuality: 'high' };
+      fetch(m.currentSrc)
+        .then((r) => (r.ok ? r.blob() : Promise.reject()))
+        .then((blob) => createImageBitmap(blob, opts))
+        .catch(() => createImageBitmap(m, opts))
+        .then((b) => {
+          if (this.bitmap) this.bitmap.close();
+          this.bitmap = b;
+          this.bitmapKey = key;
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (this.pending === key) this.pending = null;
+          if (this.alive) return;
+          if (this.warmed) this.render(performance.now());
+        });
+      return false;
+    }
+
     addDrop(x, y, amp, now) {
       if (!this.ensureGL()) return;
-      this.drops.push({ x, y, t0: now, amp, fresh: true });
+      this.drops.push({ x, y, t0: now, amp });
       if (this.drops.length > MAX_DROPS) this.drops.shift();
-      this.lastDropAt = now;
       this.wake();
     }
 
     wake() {
       if (!this.alive) {
         this.alive = true;
-        this.canvas.style.visibility = 'visible';
+        this.wokeAt = performance.now();
+        this.canvas.style.opacity = '0';
         startLoop();
       }
     }
@@ -300,25 +308,42 @@ void main() {
       this.alive = false;
       this.drops = [];
       if (this.canvas) this.canvas.style.visibility = 'hidden';
-      if (CFG.model === 'sim' && this.gl && this.state) {
-        const gl = this.gl;
-        this.state.forEach((s) => {
-          gl.bindFramebuffer(gl.FRAMEBUFFER, s.fb);
-          gl.clear(gl.COLOR_BUFFER_BIT);
-        });
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      }
+      this.lastOp = null;
     }
 
     frame(now) {
       this.drops = this.drops.filter((d) => (now - d.t0) / 1000 < WAVE.life);
-      const simQuiet = CFG.model === 'sim' && (now - this.lastDropAt) / 1000 > WAVE.life;
-      if ((CFG.model !== 'sim' && !this.drops.length) || (CFG.model === 'sim' && simQuiet)) {
+      if (!this.drops.length) {
         this.sleep();
         return false;
       }
+      // Crossfade with the img at both ends. The canvas can never match the img
+      // pixel for pixel (it is resampled once more), so a hard swap would show as
+      // a one-frame change in sharpness. By the fade-out the ripple is ~1% strong.
+      const newest = Math.max(...this.drops.map((d) => d.t0));
+      const fadeIn = Math.min(1, (now - this.wokeAt) / 150);
+      const fadeOut = Math.min(1, (WAVE.life * 1000 - (now - newest)) / 350);
+      const op = Math.max(0, Math.min(fadeIn, fadeOut));
+      const opStr = op >= 1 ? '1' : op.toFixed(3);
+      if (opStr !== this.lastOp) {
+        this.canvas.style.opacity = opStr;
+        this.lastOp = opStr;
+      }
+      this.render(now);
+      return true;
+    }
+
+    // Compile shaders and upload the image ahead of the first hover.
+    warm() {
+      if (!this.ensureGL() || this.warmed) return;
+      this.warmed = true;
+      this.render(performance.now());
+    }
+
+    render(now) {
+      if (!this.gl) return;
       this.resize();
-      if (!this.uploadMedia()) return true;
+      if (!this.uploadMedia()) return;
       // Follow the image's own CSS transform (hover zoom) so the layers line up.
       const tf = getComputedStyle(this.media).transform;
       if (tf !== this.lastTf) {
@@ -330,7 +355,6 @@ void main() {
       const dh = this.mh * s;
       const off = [(this.w - dw) / 2, (this.h - dh) / 2];
       const gl = this.gl;
-      if (CFG.model === 'sim') this.simStep(now);
       gl.viewport(0, 0, this.canvas.width, this.canvas.height);
       gl.useProgram(this.draw.p);
       const u = this.draw.u;
@@ -342,48 +366,14 @@ void main() {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.uniform1i(u.uTex, 0);
-      if (CFG.model === 'sim') {
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, this.state[this.cur].t);
-        gl.uniform1i(u.uState, 1);
-        gl.uniform2f(u.uGrid, this.grid[0], this.grid[1]);
-      } else {
-        const arr = new Float32Array(MAX_DROPS * 4);
-        this.drops.forEach((d, i) => {
-          arr.set([d.x, d.y, (now - d.t0) / 1000, d.amp], i * 4);
-        });
-        gl.uniform4fv(u.uDrops, arr);
-      }
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      return true;
-    }
-
-    simStep(now) {
-      const gl = this.gl;
-      const st = this.step;
-      const scale = this.grid[0] / this.w;
-      const fresh = this.drops.filter((d) => d.fresh).slice(-4);
-      const arr = new Float32Array(16);
-      fresh.forEach((d, i) => {
-        arr.set([d.x * scale, d.y * scale, 2.2, d.amp * 0.9], i * 4);
-        d.fresh = false;
+      const arr = new Float32Array(MAX_DROPS * 4);
+      this.drops.forEach((d, i) => {
+        arr.set([d.x, d.y, (now - d.t0) / 1000, d.amp], i * 4);
       });
-      gl.viewport(0, 0, this.grid[0], this.grid[1]);
-      gl.useProgram(st.p);
-      gl.uniform2f(st.u.uGrid, this.grid[0], this.grid[1]);
-      gl.uniform1f(st.u.uDamp, 0.982);
-      for (let k = 0; k < 2; k++) {
-        gl.uniform4fv(st.u.uNew, k === 0 ? arr : new Float32Array(16));
-        const src = this.state[this.cur];
-        const dst = this.state[1 - this.cur];
-        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, src.t);
-        gl.uniform1i(st.u.uState, 1);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        this.cur = 1 - this.cur;
-      }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.uniform4fv(u.uDrops, arr);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      // Show the canvas only once it holds a real frame (alpha:false starts black).
+      if (this.alive && this.canvas.style.visibility !== 'visible') this.canvas.style.visibility = 'visible';
     }
 
     updateTilt() {
@@ -431,7 +421,7 @@ void main() {
       const p = local(e);
       s.lastPt = p;
       s.travel = 0;
-      if (CFG.trigger === 'enter' || CFG.trigger === 'move') s.addDrop(p.x, p.y, 1, p.t);
+      s.addDrop(p.x, p.y, 1, p.t);
     });
     box.addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'mouse') return;
@@ -446,14 +436,12 @@ void main() {
         s.tilt.ty = (p.x / box.clientWidth - 0.5) * 2.5;
         startLoop();
       }
-      if (CFG.trigger === 'move') {
-        s.travel += dist;
-        if (s.travel >= CFG.moveSpacing) {
-          s.travel = 0;
-          s.addDrop(p.x, p.y, Math.min(0.45 + speed / 1600, 1), p.t);
-        }
-      } else if (CFG.trigger === 'swipe') {
-        if (speed > CFG.swipeSpeed && p.t - s.lastDropAt > 160) s.addDrop(p.x, p.y, 1, p.t);
+      // A ring where the pointer enters, then one every moveSpacing px of travel;
+      // faster strokes drop slightly stronger rings.
+      s.travel += dist;
+      if (s.travel >= CFG.moveSpacing) {
+        s.travel = 0;
+        s.addDrop(p.x, p.y, Math.min(0.45 + speed / 1600, 1), p.t);
       }
     });
     box.addEventListener('pointerleave', () => {
@@ -471,6 +459,20 @@ void main() {
       surfaces.push(s);
       bind(s);
     });
+    // Warm up GL when the works section comes near, one card per idle slot.
+    const idle = window.requestIdleCallback || ((f) => setTimeout(f, 200));
+    const works = document.querySelector('.works') || document.body;
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((e) => e.isIntersecting)) return;
+          io.disconnect();
+          surfaces.forEach((s, i) => setTimeout(() => idle(() => s.warm()), i * 120));
+        },
+        { rootMargin: '800px 0px' }
+      );
+      io.observe(works);
+    }
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && surfaces.some((s) => s.alive)) startLoop();
     });
