@@ -2,13 +2,19 @@
  * ZHEHAO SUN Portfolio — Three.js r186 Iridescent Fluid-Wake & 3D Bokeh Background
  *
  * Architecture (high visual complexity, < 0.6ms GPU frame time):
- *   Pass 1 (FBO 320x320): Curl-Advected Fluid Wake buffer (stores trail density, ripple wave, and stroke phase)
+ *   Pass 1 (half-float grid): Stable-fluids pointer simulation (velocity + coloured dye), adapted from use-shader-fx (MIT)
  *   Pass 2 (Backdrop):    Domain-warped silk fluid + Thin-Film Iridescent Interference Ripples & Caustic Filaments
  *                         (#39C5BB Miku Teal <-> Electric Cyan <-> Cosmic Violet <-> Rose-Magenta <-> Champagne Gold)
  *   Pass 3 (3D Points):   True 3D Perspective Camera + Optical Depth-of-Field Bokeh Motes
  */
 
 import * as THREE from 'three';
+
+// '#rrggbb' -> [r, g, b] in 0..1, used as-is by the shaders (no colour-space conversion)
+function hexToRaw(hex) {
+  const n = parseInt(String(hex).replace('#', ''), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
 
 class ShaderBackground {
   constructor() {
@@ -74,7 +80,7 @@ class ShaderBackground {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
 
-    this.createFluidWakeFBO();
+    this.createFluidSim();
     this.createSilkFluidBackdrop();
     this.createAmbient3DBokeh(dpr);
 
@@ -91,136 +97,386 @@ class ShaderBackground {
   }
 
   /* ============================================================================
-   * PASS 1: Curl-Advected Fluid Wake FBO (320x320 Ping-Pong — < 0.04ms GPU cost)
+   * PASS 1: Stable-Fluids Pointer Simulation (half-float ping-pong grid)
+   *
+   * Velocity is advected, given vorticity confinement, made divergence-free by a
+   * Jacobi pressure solve, and carries a coloured dye. The backdrop is warped by
+   * the velocity field and tinted by the dye.
+   *
+   * The simulation shaders are adapted from use-shader-fx (useFluid):
+   * https://github.com/FunTechInc/use-shader-fx
+   * MIT License, Copyright (c) 2024 HASHIMOTO Takuma
    * ============================================================================ */
-  createFluidWakeFBO() {
-    const size = this.isMobile ? 192 : 320;
+  createFluidSim() {
+    this.fluidParams = null;
+    const gl = this.renderer.getContext();
+    const canFloat =
+      this.renderer.capabilities.isWebGL2 &&
+      (gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+    this.fluidBlank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+    this.fluidBlank.needsUpdate = true;
+    if (!canFloat) {
+      this.fluid = null;
+      return;
+    }
+
+    // Motion values follow andersonmancini.dev: a coarse grid, little curl and
+    // a quick fade give soft clouds instead of fine curling filaments.
+    this.fluidParams = {
+      rows: 64,
+      densityDissipation: 0.96,
+      velocityDissipation: 0.96,
+      velocityAcceleration: 4,
+      pressureDissipation: 0.7,
+      pressureIterations: 2,
+      curlStrength: 2,
+      splatRadius: 0.0015,
+      dt: 0.016,
+      // Dye (the coloured smoke)
+      dyePerPixel: 0.033, // dye added per pixel of pointer travel
+      dyeMax: 0.77, // cap per frame
+      paletteSpeed: 0, // palette stops per second (0 = stay on the first colour)
+      palette: ['#7965c1', '#e3d095', '#39c5bb', '#483aa0'],
+      // How the backdrop uses the fluid
+      warp: 0.001, // silk displacement per unit of velocity
+      velocityLimit: 35, // soft limit on velocity before warping
+      dyeGain: 1.35, // soft ceiling curve; higher = saturates sooner
+      dyeBrightness: 0.3, // base brightness of the smoke
+      dyeOnFilaments: 0.33, // extra brightness where silk filaments are
+      dyeOnCrests: 0.33, // extra brightness on silk crests
+      trailGlow: 0.35, // how strongly the smoke lights up the silk colours
+      silkSwirl: 0.33, // how much the smoke swirls the silk folds
+    };
+
     const opts = {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
-      type: THREE.UnsignedByteType,
+      type: THREE.HalfFloatType,
       depthBuffer: false,
       stencilBuffer: false,
     };
-
-    this.wakeRT1 = new THREE.WebGLRenderTarget(size, size, opts);
-    this.wakeRT2 = new THREE.WebGLRenderTarget(size, size, opts);
-    this._wakeSwap = false;
-
-    this.wakeScene = new THREE.Scene();
-    this.wakeCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-
-    this.wakeUniforms = {
-      uPrevTex: { value: null },
-      uPointerUV: { value: new THREE.Vector2(0.64, 0.57) },
-      uPrevPointerUV: { value: new THREE.Vector2(0.64, 0.57) },
-      uVelocity: { value: new THREE.Vector2(0, 0) },
-      uAspect: { value: window.innerWidth / window.innerHeight },
-      uTime: { value: 0 },
-      uBrushStrength: { value: 0.75 },
+    const single = () => new THREE.WebGLRenderTarget(1, 1, opts);
+    const double = () => {
+      const d = { a: single(), b: single() };
+      d.read = d.a;
+      d.write = d.b;
+      d.swap = () => {
+        const t = d.read;
+        d.read = d.write;
+        d.write = t;
+      };
+      return d;
     };
 
-    const wakeMat = new THREE.ShaderMaterial({
-      uniforms: this.wakeUniforms,
-      depthTest: false,
-      depthWrite: false,
-      vertexShader: /* glsl */ `
+    const texelSize = { value: new THREE.Vector2() };
+    const vert = /* glsl */ `
+      varying vec2 vUv;
+      varying vec2 vL;
+      varying vec2 vR;
+      varying vec2 vT;
+      varying vec2 vB;
+      uniform vec2 texelSize;
+      void main() {
+        vUv = uv;
+        vL = vUv - vec2(texelSize.x, 0.0);
+        vR = vUv + vec2(texelSize.x, 0.0);
+        vT = vUv + vec2(0.0, texelSize.y);
+        vB = vUv - vec2(0.0, texelSize.y);
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `;
+    const mat = (uniforms, frag) =>
+      new THREE.ShaderMaterial({
+        uniforms: Object.assign({ texelSize }, uniforms),
+        vertexShader: vert,
+        fragmentShader: 'precision highp float;\n' + frag,
+        depthTest: false,
+        depthWrite: false,
+      });
+    const tex = () => ({ value: null });
+    const num = (v = 0) => ({ value: v });
+
+    const m = {
+      advection: mat(
+        { uVelocity: tex(), uSource: tex(), dt: num(), dissipation: num() },
+        /* glsl */ `
         varying vec2 vUv;
+        uniform sampler2D uVelocity;
+        uniform sampler2D uSource;
+        uniform vec2 texelSize;
+        uniform float dt;
+        uniform float dissipation;
         void main() {
-          vUv = uv;
-          gl_Position = vec4(position.xy, 0.0, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        precision highp float;
-        uniform sampler2D uPrevTex;
-        uniform vec2 uPointerUV;
-        uniform vec2 uPrevPointerUV;
-        uniform vec2 uVelocity;
-        uniform float uAspect;
-        uniform float uTime;
-        uniform float uBrushStrength;
+          vec2 coord = vUv - dt * texture2D(uVelocity, vUv).xy * texelSize;
+          gl_FragColor = vec4(dissipation * texture2D(uSource, coord).rgb, 1.0);
+        }`
+      ),
+      splat: mat(
+        {
+          uTarget: tex(),
+          aspectRatio: num(1),
+          color: { value: new THREE.Vector3() },
+          point: { value: new THREE.Vector2() },
+          radius: num(),
+        },
+        /* glsl */ `
         varying vec2 vUv;
-
-        float sdSegment(vec2 p, vec2 a, vec2 b, out float hOut) {
-          vec2 pa = p - a;
-          vec2 ba = b - a;
-          hOut = clamp(dot(pa, ba) / max(dot(ba, ba), 0.00001), 0.0, 1.0);
-          return length(pa - ba * hOut);
-        }
-
+        uniform sampler2D uTarget;
+        uniform float aspectRatio;
+        uniform vec3 color;
+        uniform vec2 point;
+        uniform float radius;
         void main() {
-          vec2 aspectVec = vec2(uAspect, 1.0);
-          vec2 p = vUv * aspectVec;
-
-          float segH = 0.0;
-          float d = sdSegment(p, uPrevPointerUV * aspectVec, uPointerUV * aspectVec, segH);
-
-          // Zero curl drift at the cursor center (d near 0) so the head of the wake never drifts off-center;
-          // only curl the trailing tail further behind the cursor!
-          float tailFactor = smoothstep(0.02, 0.16, d);
-          float curlAngle = sin(p.x * 6.5 + uTime * 0.85) * cos(p.y * 6.5 - uTime * 0.70) * 3.14159;
-          vec2 curlOffset = vec2(cos(curlAngle), sin(curlAngle)) * 0.0018 * tailFactor;
-
-          vec2 advectedUV = clamp(vUv - curlOffset - uVelocity * 0.003, 0.002, 0.998);
-          vec4 prev = texture2D(uPrevTex, advectedUV);
-
-          // Symmetric 4-tap neighbor diffusion
-          vec2 texel = vec2(1.0 / 280.0);
-          float nSum = (
-            texture2D(uPrevTex, clamp(advectedUV + vec2(texel.x, 0.0), 0.0, 1.0)).r +
-            texture2D(uPrevTex, clamp(advectedUV - vec2(texel.x, 0.0), 0.0, 1.0)).r +
-            texture2D(uPrevTex, clamp(advectedUV + vec2(0.0, texel.y), 0.0, 1.0)).r +
-            texture2D(uPrevTex, clamp(advectedUV - vec2(0.0, texel.y), 0.0, 1.0)).r
-          ) * 0.25;
-
-          // Solid Gaussian core + wider Gaussian halo (perfectly symmetric around segment)
-          float coreSplat = exp(-d * d * 130.0) * uBrushStrength;
-          float wideHalo  = exp(-d * d * 26.0) * uBrushStrength * 0.55;
-
-          // Subtract 0.006 (> 1.5/255) every frame so 8-bit UnsignedByte rounding NEVER gets stuck at a permanent ghost stain!
-          float decayedR = max(0.0, prev.r * 0.93 - 0.006);
-          float decayedG = max(0.0, mix(prev.g, nSum, 0.35) * 0.94 - 0.005);
-
-          float newR = max(decayedR, coreSplat);
-          float newG = clamp(decayedG + wideHalo * 0.32, 0.0, 1.0);
-          float newB = mix(prev.b, 0.5 + 0.5 * sin(uTime * 0.6 + segH * 1.5), clamp(coreSplat, 0.0, 1.0));
-
-          gl_FragColor = vec4(newR, newG, newB, 1.0);
+          vec2 p = vUv - (point + vec2(1.0)) * 0.5;
+          p.x *= aspectRatio;
+          vec3 splat = exp(-dot(p, p) / radius) * color;
+          gl_FragColor = vec4(texture2D(uTarget, vUv).xyz + splat, 1.0);
+        }`
+      ),
+      curl: mat(
+        { uVelocity: tex() },
+        /* glsl */ `
+        varying vec2 vL;
+        varying vec2 vR;
+        varying vec2 vT;
+        varying vec2 vB;
+        uniform sampler2D uVelocity;
+        void main() {
+          float L = texture2D(uVelocity, vL).y;
+          float R = texture2D(uVelocity, vR).y;
+          float T = texture2D(uVelocity, vT).x;
+          float B = texture2D(uVelocity, vB).x;
+          gl_FragColor = vec4(R - L - T + B, 0.0, 0.0, 1.0);
+        }`
+      ),
+      vorticity: mat(
+        { uVelocity: tex(), uCurl: tex(), curl: num(), dt: num() },
+        /* glsl */ `
+        varying vec2 vUv;
+        varying vec2 vT;
+        varying vec2 vB;
+        uniform sampler2D uVelocity;
+        uniform sampler2D uCurl;
+        uniform float curl;
+        uniform float dt;
+        void main() {
+          float T = texture2D(uCurl, vT).x;
+          float B = texture2D(uCurl, vB).x;
+          float C = texture2D(uCurl, vUv).x;
+          vec2 force = vec2(abs(T) - abs(B), 0.0);
+          force *= 1.0 / length(force + 0.00001) * curl * C;
+          vec2 vel = texture2D(uVelocity, vUv).xy;
+          gl_FragColor = vec4(vel + force * dt, 0.0, 1.0);
+        }`
+      ),
+      divergence: mat(
+        { uVelocity: tex() },
+        /* glsl */ `
+        varying vec2 vL;
+        varying vec2 vR;
+        varying vec2 vT;
+        varying vec2 vB;
+        uniform sampler2D uVelocity;
+        vec2 sampleVelocity(vec2 uv) {
+          vec2 k = vec2(uv.x < 0.0 || uv.x > 1.0 ? -1.0 : 1.0, uv.y < 0.0 || uv.y > 1.0 ? -1.0 : 1.0);
+          return k * texture2D(uVelocity, clamp(uv, 0.0, 1.0)).xy;
         }
-      `,
-    });
+        void main() {
+          float L = sampleVelocity(vL).x;
+          float R = sampleVelocity(vR).x;
+          float T = sampleVelocity(vT).y;
+          float B = sampleVelocity(vB).y;
+          gl_FragColor = vec4(0.5 * (R - L + T - B), 0.0, 0.0, 1.0);
+        }`
+      ),
+      clear: mat(
+        { uTexture: tex(), value: num() },
+        /* glsl */ `
+        varying vec2 vUv;
+        uniform sampler2D uTexture;
+        uniform float value;
+        void main() {
+          gl_FragColor = value * texture2D(uTexture, vUv);
+        }`
+      ),
+      pressure: mat(
+        { uPressure: tex(), uDivergence: tex() },
+        /* glsl */ `
+        varying vec2 vUv;
+        varying vec2 vL;
+        varying vec2 vR;
+        varying vec2 vT;
+        varying vec2 vB;
+        uniform sampler2D uPressure;
+        uniform sampler2D uDivergence;
+        void main() {
+          float L = texture2D(uPressure, clamp(vL, 0.0, 1.0)).x;
+          float R = texture2D(uPressure, clamp(vR, 0.0, 1.0)).x;
+          float T = texture2D(uPressure, clamp(vT, 0.0, 1.0)).x;
+          float B = texture2D(uPressure, clamp(vB, 0.0, 1.0)).x;
+          float divergence = texture2D(uDivergence, vUv).x;
+          gl_FragColor = vec4((L + R + B + T - divergence) * 0.25, 0.0, 0.0, 1.0);
+        }`
+      ),
+      gradientSubtract: mat(
+        { uPressure: tex(), uVelocity: tex() },
+        /* glsl */ `
+        varying vec2 vUv;
+        varying vec2 vL;
+        varying vec2 vR;
+        varying vec2 vT;
+        varying vec2 vB;
+        uniform sampler2D uPressure;
+        uniform sampler2D uVelocity;
+        void main() {
+          float L = texture2D(uPressure, clamp(vL, 0.0, 1.0)).x;
+          float R = texture2D(uPressure, clamp(vR, 0.0, 1.0)).x;
+          float T = texture2D(uPressure, clamp(vT, 0.0, 1.0)).x;
+          float B = texture2D(uPressure, clamp(vB, 0.0, 1.0)).x;
+          vec2 velocity = texture2D(uVelocity, vUv).xy - vec2(R - L, T - B);
+          gl_FragColor = vec4(velocity, 0.0, 1.0);
+        }`
+      ),
+    };
 
-    this.wakeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), wakeMat));
+    const scene = new THREE.Scene();
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m.advection);
+    quad.frustumCulled = false;
+    scene.add(quad);
+
+    this.fluid = {
+      m,
+      scene,
+      quad,
+      camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1),
+      texelSize,
+      velocity: double(),
+      density: double(),
+      pressure: double(),
+      curl: single(),
+      divergence: single(),
+      splatVel: new THREE.Vector3(),
+      dyeColor: new THREE.Vector3(),
+    };
+    this.resizeFluid();
   }
 
-  renderFluidWake(elapsed) {
-    const readRT = this._wakeSwap ? this.wakeRT2 : this.wakeRT1;
-    const writeRT = this._wakeSwap ? this.wakeRT1 : this.wakeRT2;
+  resizeFluid() {
+    const f = this.fluid;
+    if (!f) return;
+    const aspect = window.innerWidth / window.innerHeight;
+    const h = this.fluidParams.rows;
+    const w = Math.max(16, Math.round(h * aspect));
+    [f.velocity.a, f.velocity.b, f.density.a, f.density.b, f.pressure.a, f.pressure.b, f.curl, f.divergence].forEach(
+      (rt) => rt.setSize(w, h)
+    );
+    f.size = new THREE.Vector2(w, h);
+    f.texelSize.value.set(1 / w, 1 / h);
+    f.m.splat.uniforms.aspectRatio.value = aspect;
+  }
 
-    const curUVx = this.pointerNDC.x * 0.5 + 0.5;
-    const curUVy = this.pointerNDC.y * 0.5 + 0.5;
-    const prevUVx = this.prevPointerNDC.x * 0.5 + 0.5;
-    const prevUVy = this.prevPointerNDC.y * 0.5 + 0.5;
+  fluidPass(material, target) {
+    const f = this.fluid;
+    f.quad.material = material;
+    this.renderer.setRenderTarget(target);
+    this.renderer.render(f.scene, f.camera);
+  }
 
-    // Velocity-driven brush strength: only stamp into FBO when pointer is active
-    const speed = Math.hypot(curUVx - prevUVx, curUVy - prevUVy);
-    const strength = this.hasPointerInput ? Math.min(0.95, 0.08 + speed * 42.0) : 0.0;
+  stepFluid(elapsed, frameDt) {
+    const f = this.fluid;
+    if (!f) return { dye: this.fluidBlank, velocity: this.fluidBlank };
+    const P = this.fluidParams;
+    const m = f.m;
+    // Frame-rate independent: scale the step and the decay by real elapsed time
+    const k60 = Math.min(3, Math.max(0.25, (frameDt || 0.016) * 60));
+    const stepDt = P.dt * k60;
 
-    this.wakeUniforms.uPrevTex.value = readRT.texture;
-    this.wakeUniforms.uPrevPointerUV.value.set(prevUVx, prevUVy);
-    this.wakeUniforms.uPointerUV.value.set(curUVx, curUVy);
-    this.wakeUniforms.uVelocity.value.set(curUVx - prevUVx, curUVy - prevUVy);
-    this.wakeUniforms.uTime.value = elapsed;
-    this.wakeUniforms.uBrushStrength.value = strength;
+    // Advect velocity, then dye along it
+    m.advection.uniforms.dt.value = stepDt;
+    m.advection.uniforms.uVelocity.value = f.velocity.read.texture;
+    m.advection.uniforms.uSource.value = f.velocity.read.texture;
+    m.advection.uniforms.dissipation.value = Math.pow(P.velocityDissipation, k60);
+    this.fluidPass(m.advection, f.velocity.write);
+    f.velocity.swap();
 
-    this.renderer.setRenderTarget(writeRT);
-    this.renderer.render(this.wakeScene, this.wakeCamera);
+    m.advection.uniforms.uVelocity.value = f.velocity.read.texture;
+    m.advection.uniforms.uSource.value = f.density.read.texture;
+    m.advection.uniforms.dissipation.value = Math.pow(P.densityDissipation, k60);
+    this.fluidPass(m.advection, f.density.write);
+    f.density.swap();
+
+    // Pointer splat: push velocity along the stroke and drop coloured dye
+    const dx = this.pointerNDC.x - this.prevPointerNDC.x;
+    const dy = this.pointerNDC.y - this.prevPointerNDC.y;
+    const distPx = Math.hypot(dx * window.innerWidth * 0.5, dy * window.innerHeight * 0.5);
+    const moved = distPx > 0.3;
+    if (this.hasPointerInput && moved && !this.reducedMotion) {
+      m.splat.uniforms.point.value.copy(this.pointerNDC);
+      m.splat.uniforms.radius.value = P.splatRadius;
+
+      m.splat.uniforms.uTarget.value = f.velocity.read.texture;
+      f.splatVel.set(dx * f.size.x * P.velocityAcceleration, dy * f.size.y * P.velocityAcceleration, 1.0);
+      m.splat.uniforms.color.value = f.splatVel;
+      this.fluidPass(m.splat, f.velocity.write);
+      f.velocity.swap();
+
+      // Dye cycles through the site palette (teal, cyan, violet, magenta, gold)
+      const key = P.palette.join();
+      if (key !== this._paletteKey) {
+        this._paletteKey = key;
+        this.fluidStops = P.palette.map(hexToRaw);
+      }
+      const stops = this.fluidStops;
+      const ph = (elapsed * P.paletteSpeed) % stops.length;
+      const i0 = Math.floor(ph);
+      const a = stops[i0];
+      const b = stops[(i0 + 1) % stops.length];
+      const u = ph - i0;
+      const mixc = (j) => a[j] + (b[j] - a[j]) * u;
+      // Dye follows distance travelled, so a resting pointer adds nothing
+      const k = Math.min(P.dyeMax, distPx * P.dyePerPixel);
+      f.dyeColor.set(mixc(0) * k, mixc(1) * k, mixc(2) * k);
+      m.splat.uniforms.uTarget.value = f.density.read.texture;
+      m.splat.uniforms.color.value = f.dyeColor;
+      this.fluidPass(m.splat, f.density.write);
+      f.density.swap();
+    }
+
+    // Vorticity confinement keeps the curls alive
+    m.curl.uniforms.uVelocity.value = f.velocity.read.texture;
+    this.fluidPass(m.curl, f.curl);
+
+    m.vorticity.uniforms.uVelocity.value = f.velocity.read.texture;
+    m.vorticity.uniforms.uCurl.value = f.curl.texture;
+    m.vorticity.uniforms.curl.value = P.curlStrength;
+    m.vorticity.uniforms.dt.value = stepDt;
+    this.fluidPass(m.vorticity, f.velocity.write);
+    f.velocity.swap();
+
+    // Pressure projection: make the velocity divergence-free
+    m.divergence.uniforms.uVelocity.value = f.velocity.read.texture;
+    this.fluidPass(m.divergence, f.divergence);
+
+    m.clear.uniforms.uTexture.value = f.pressure.read.texture;
+    m.clear.uniforms.value.value = P.pressureDissipation;
+    this.fluidPass(m.clear, f.pressure.write);
+    f.pressure.swap();
+
+    m.pressure.uniforms.uDivergence.value = f.divergence.texture;
+    for (let i = 0; i < P.pressureIterations; i++) {
+      m.pressure.uniforms.uPressure.value = f.pressure.read.texture;
+      this.fluidPass(m.pressure, f.pressure.write);
+      f.pressure.swap();
+    }
+
+    m.gradientSubtract.uniforms.uPressure.value = f.pressure.read.texture;
+    m.gradientSubtract.uniforms.uVelocity.value = f.velocity.read.texture;
+    this.fluidPass(m.gradientSubtract, f.velocity.write);
+    f.velocity.swap();
+
     this.renderer.setRenderTarget(null);
-
-    this._wakeSwap = !this._wakeSwap;
-    return writeRT.texture;
+    return { dye: f.density.read.texture, velocity: f.velocity.read.texture };
   }
 
   /* ============================================================================
@@ -228,13 +484,49 @@ class ShaderBackground {
    * ============================================================================ */
   createSilkFluidBackdrop() {
     const geo = new THREE.PlaneGeometry(2, 2);
+    // Backdrop colours and levels (tunable)
+    this.bgParams = {
+      abyss: '#04081a', // edge of the page
+      deep: '#080f26', // centre of the page
+      teal: '#39c5bb',
+      violet: '#7965c1',
+      magenta: '#483aa0',
+      gold: '#e3d095',
+      aurora: 1.33, // overall strength of the silk aurora
+      rainbow: 0, // 1 = full built-in rainbow (includes red/pink), 0 = only the four colours above
+      particleTeal: '#39c5bb',
+      particleGold: '#e3d095',
+      particleViolet: '#7965c1',
+      particleRose: '#7965c1',
+      particleExcited: '#73faeb', // particles near the pointer
+      vignette: 0.33,
+      exposure: 1.0,
+    };
     this.backdropUniforms = {
       uTime: { value: 0 },
       uScroll: { value: 0 },
       uPointer: { value: new THREE.Vector2(0.5, 0.5) },
       uPointerStrength: { value: 0 },
-      uWakeTex: { value: null },
+      uFluidDye: { value: null },
+      uFluidVel: { value: null },
       uAspect: { value: window.innerWidth / window.innerHeight },
+      uAbyss: { value: new THREE.Vector3() },
+      uDeep: { value: new THREE.Vector3() },
+      uTeal: { value: new THREE.Vector3() },
+      uViolet: { value: new THREE.Vector3() },
+      uMagenta: { value: new THREE.Vector3() },
+      uGold: { value: new THREE.Vector3() },
+      uAurora: { value: 1 },
+      uRainbow: { value: 1 },
+      uVignette: { value: 0.35 },
+      uWarp: { value: 0 },
+      uVelLimit: { value: 1 },
+      uDyeGain: { value: 1 },
+      uDyeBright: { value: 0 },
+      uDyeFil: { value: 0 },
+      uDyeCrest: { value: 0 },
+      uTrailGlow: { value: 1 },
+      uSilkSwirl: { value: 0 },
     };
 
     const mat = new THREE.ShaderMaterial({
@@ -254,8 +546,26 @@ class ShaderBackground {
         uniform float uScroll;
         uniform vec2 uPointer;
         uniform float uPointerStrength;
-        uniform sampler2D uWakeTex;
+        uniform sampler2D uFluidDye;
+        uniform sampler2D uFluidVel;
         uniform float uAspect;
+        uniform vec3 uAbyss;
+        uniform vec3 uDeep;
+        uniform vec3 uTeal;
+        uniform vec3 uViolet;
+        uniform vec3 uMagenta;
+        uniform vec3 uGold;
+        uniform float uAurora;
+        uniform float uRainbow;
+        uniform float uVignette;
+        uniform float uWarp;
+        uniform float uVelLimit;
+        uniform float uDyeGain;
+        uniform float uDyeBright;
+        uniform float uDyeFil;
+        uniform float uDyeCrest;
+        uniform float uTrailGlow;
+        uniform float uSilkSwirl;
         varying vec2 vUv;
 
         // 4-iteration cosine domain warp for liquid-silk internal filaments
@@ -271,12 +581,26 @@ class ShaderBackground {
         // High-chroma Thin-Film Iridescent Spectral Palette anchored around #39C5BB:
         // Cycles smoothly: #39C5BB (Miku Teal) -> Electric Cyan (#00D2FF) -> Cosmic Violet (#8B5CF6)
         // -> Rose-Magenta (#F15BB5) -> Champagne Gold (#FFD166) -> #39C5BB
-        vec3 iridescentSpectrum(float phase) {
+        // The four tunable colours as a smooth loop (teal -> violet -> magenta -> gold -> teal)
+        vec3 paletteLoop(float phase) {
+          float q = fract(phase) * 4.0;
+          float k = smoothstep(0.0, 1.0, fract(q));
+          float i = floor(q);
+          vec3 a = i < 0.5 ? uTeal : i < 1.5 ? uViolet : i < 2.5 ? uMagenta : uGold;
+          vec3 b = i < 0.5 ? uViolet : i < 1.5 ? uMagenta : i < 2.5 ? uGold : uTeal;
+          return mix(a, b, k);
+        }
+
+        vec3 rainbowSpectrum(float phase) {
           vec3 a = vec3(0.50, 0.56, 0.68);
           vec3 b = vec3(0.48, 0.44, 0.42);
           vec3 c = vec3(1.0, 1.0, 1.0);
           vec3 d = vec3(0.45, 0.10, 0.24);
           return clamp(a + b * cos(6.2831853 * (c * phase + d)), 0.0, 1.0);
+        }
+
+        vec3 iridescentSpectrum(float phase) {
+          return mix(paletteLoop(phase), rainbowSpectrum(phase), uRainbow);
         }
 
         void main() {
@@ -291,24 +615,22 @@ class ShaderBackground {
           vec2 toMp = p - mp;
           float mDist2 = dot(toMp, toMp);
 
-          vec2 baseFlow = p + vec2(0.0, uScroll * 0.85);
+          // The fluid's velocity field pushes the silk around (soft-limited)
+          vec2 fluidVel = texture2D(uFluidVel, vUv).xy;
+          fluidVel /= 1.0 + length(fluidVel) / uVelLimit;
+
+          vec2 baseFlow = p + vec2(0.0, uScroll * 0.85) - fluidVel * uWarp;
           vec2 w0 = silkWarp(baseFlow, t);
 
-          // Zero warp offset at the cursor center so the glow is 100% locked to the cursor dot;
-          // only gently feather the trailing wake further away from the cursor
-          float distalFeather = smoothstep(0.0, 0.12, mDist2);
-          vec2 warpDisplacement = (w0 - baseFlow * 1.25) * 0.032 * distalFeather;
-
-          vec2 warpedWakeUV = clamp(vUv + warpDisplacement, 0.002, 0.998);
-          vec4 wake = texture2D(uWakeTex, warpedWakeUV);
-
-          float trailCore  = wake.r;
-          float trailHalo  = wake.g;
-          float trailPhase = wake.b;
-          float wakeEnv    = clamp(trailCore * 0.75 + trailHalo * 0.65, 0.0, 1.0);
+          // Fluid dye (coloured smoke left by the pointer)
+          vec3 dye = 1.0 - exp(-texture2D(uFluidDye, vUv).rgb * uDyeGain); // soft ceiling, never blows out to white
+          float dyeAmt = clamp(max(dye.r, max(dye.g, dye.b)) * uTrailGlow, 0.0, 1.0);
+          float trailCore  = dyeAmt;
+          float trailHalo  = clamp(dyeAmt * 0.8, 0.0, 1.0);
+          float wakeEnv    = dyeAmt;
 
           // Second pass: fluid wake gently pushes & swirls the silk folds
-          vec2 w = w0 + vec2(sin(w0.y * 2.5 + t), cos(w0.x * 2.5 - t)) * (wakeEnv * 0.35);
+          vec2 w = w0 + vec2(sin(w0.y * 2.5 + t), cos(w0.x * 2.5 - t)) * (wakeEnv * uSilkSwirl);
 
           // Sculptural silk folds + flowing liquid-silk ribbons
           float fold1 = sin(w.x * 1.65 - w.y * 1.25 + t * 0.22) * 0.5 + 0.5;
@@ -321,23 +643,23 @@ class ShaderBackground {
           float silkFilaments = pow(filamentWave1, 3.8) * 0.65 + pow(filamentWave2, 4.5) * 0.50;
 
           // Base deep space
-          vec3 abyssBase = vec3(0.012, 0.018, 0.040);
-          vec3 deepSpace = vec3(0.020, 0.034, 0.072);
+          vec3 abyssBase = uAbyss;
+          vec3 deepSpace = uDeep;
           vec3 col = mix(deepSpace, abyssBase, smoothstep(0.0, 1.35, r2));
 
-          vec3 mikuTeal      = vec3(0.224, 0.773, 0.733); // #39C5BB
-          vec3 cosmicViolet  = vec3(0.520, 0.280, 0.920);
-          vec3 roseMagenta   = vec3(0.900, 0.280, 0.620);
-          vec3 champagneGold = vec3(0.950, 0.760, 0.380);
+          vec3 mikuTeal      = uTeal;
+          vec3 cosmicViolet  = uViolet;
+          vec3 roseMagenta   = uMagenta;
+          vec3 champagneGold = uGold;
 
           // ── Ambient Multi-Chromatic Silk Aurora ──
           float centerCalm = mix(0.26, 1.0, smoothstep(0.08, 0.65, r2));
           float bgPhase = fold1 * 0.42 + fold2 * 0.35 + p.x * 0.22 - p.y * 0.18 - uScroll * 0.35 + t * 0.05;
           vec3 bgSpectrum = iridescentSpectrum(bgPhase);
 
-          col += mix(mikuTeal * 0.55, cosmicViolet * 0.65, fold2) * fold1 * 0.28 * centerCalm;
-          col += mix(mikuTeal, bgSpectrum, 0.62) * silkCrest * 0.48 * centerCalm;
-          col += bgSpectrum * silkFilaments * 0.32 * centerCalm;
+          col += mix(mikuTeal * 0.55, cosmicViolet * 0.65, fold2) * fold1 * 0.28 * centerCalm * uAurora;
+          col += mix(mikuTeal, bgSpectrum, 0.62) * silkCrest * 0.48 * centerCalm * uAurora;
+          col += bgSpectrum * silkFilaments * 0.32 * centerCalm * uAurora;
 
           // ── Woven Iridescent Silk Wake (100% C-infinity continuous phase, zero fract() wrap seams) ──
           float wakePhase = fold1 * 0.65 - fold2 * 0.45 + (w.x - w.y) * 0.18 + trailCore * 0.28 + t * 0.08;
@@ -354,6 +676,9 @@ class ShaderBackground {
 
           // 3) Luminous Silk Curtains ignited along the wake path (#39C5BB + Champagne Gold + Violet)
           vec3 filamentColor = mix(mikuTeal, champagneGold, fold2 * 0.65);
+
+          // 3b) The dye itself, lit by the silk structure
+          col += dye * (uDyeBright + uDyeFil * silkFilaments + uDyeCrest * silkCrest);
           col += mix(filamentColor, wakeSpec1, 0.5) * silkFilaments * wakeEnv * 0.88;
 
           // 4) Live cursor silk-prism glow — 100% concentric with cursor dot (mp)
@@ -367,7 +692,7 @@ class ShaderBackground {
                 + haloSpectrum * prismHalo * 0.14) * uPointerStrength;
 
           // Vignette & anti-banding dither
-          col *= 1.0 - smoothstep(0.55, 1.85, r2) * 0.35;
+          col *= 1.0 - smoothstep(0.55, 1.85, r2) * uVignette;
           float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
           col += dither * (1.5 / 255.0);
 
@@ -409,6 +734,11 @@ class ShaderBackground {
     geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 4));
 
     this.particleUniforms = {
+      uP1: { value: new THREE.Vector3(0.224, 0.773, 0.733) },
+      uP2: { value: new THREE.Vector3(0.96, 0.78, 0.38) },
+      uP3: { value: new THREE.Vector3(0.66, 0.48, 0.98) },
+      uP4: { value: new THREE.Vector3(0.95, 0.45, 0.68) },
+      uPExcited: { value: new THREE.Vector3(0.45, 0.98, 0.92) },
       uTime: { value: 0 },
       uScroll: { value: 0 },
       uDPR: { value: dpr },
@@ -430,6 +760,11 @@ class ShaderBackground {
         uniform float uDPR;
         uniform vec3 uPointer3D;
         uniform float uFocalDepth;
+        uniform vec3 uP1;
+        uniform vec3 uP2;
+        uniform vec3 uP3;
+        uniform vec3 uP4;
+        uniform vec3 uPExcited;
 
         varying vec3 vColor;
         varying float vAlpha;
@@ -473,10 +808,10 @@ class ShaderBackground {
 
           gl_PointSize = clamp(baseSize * bokehExpand * (perspectiveScale * 0.065) * uDPR, 1.5, 38.0 * uDPR);
 
-          vec3 mikuTeal      = vec3(0.224, 0.773, 0.733); // #39C5BB
-          vec3 champagneGold = vec3(0.960, 0.780, 0.380);
-          vec3 cosmicViolet  = vec3(0.660, 0.480, 0.980);
-          vec3 coralRose     = vec3(0.950, 0.450, 0.680);
+          vec3 mikuTeal      = uP1;
+          vec3 champagneGold = uP2;
+          vec3 cosmicViolet  = uP3;
+          vec3 coralRose     = uP4;
 
           vec3 col;
           if (rand < 0.36) {
@@ -489,7 +824,7 @@ class ShaderBackground {
             col = coralRose;
           }
 
-          vec3 excitedCol = mix(champagneGold, vec3(0.45, 0.98, 0.92), sin(rand * 12.0) * 0.5 + 0.5);
+          vec3 excitedCol = mix(champagneGold, uPExcited, sin(rand * 12.0) * 0.5 + 0.5);
           vColor = mix(col, excitedCol, clamp(force * 0.85, 0.0, 1.0));
 
           float twinkle = 0.65 + 0.35 * sin(uTime * 1.6 + rand * 30.0 + rx * 10.0);
@@ -606,9 +941,7 @@ class ShaderBackground {
           if (this.backdropUniforms) {
             this.backdropUniforms.uAspect.value = w / h;
           }
-          if (this.wakeUniforms) {
-            this.wakeUniforms.uAspect.value = w / h;
-          }
+          this.resizeFluid();
           if (this.particleUniforms) {
             this.particleUniforms.uDPR.value = dpr;
           }
@@ -657,7 +990,7 @@ class ShaderBackground {
     this.pointerNDC.x += (this.targetPointerNDC.x - this.pointerNDC.x) * pointerLerp;
     this.pointerNDC.y += (this.targetPointerNDC.y - this.pointerNDC.y) * pointerLerp;
 
-    const wakeTexture = this.renderFluidWake(elapsed);
+    const fluidTex = this.stepFluid(elapsed, dt);
 
     this._rayOrigin.setFromMatrixPosition(this.camera.matrixWorld);
     this._rayDir.set(this.pointerNDC.x, this.pointerNDC.y, 0.5).unproject(this.camera).sub(this._rayOrigin).normalize();
@@ -688,7 +1021,42 @@ class ShaderBackground {
       this.pointerNDC.y * 0.5 + 0.5
     );
     this.backdropUniforms.uPointerStrength.value = this.pointerStrength;
-    this.backdropUniforms.uWakeTex.value = wakeTexture;
+    this.backdropUniforms.uFluidDye.value = fluidTex.dye;
+    this.backdropUniforms.uFluidVel.value = fluidTex.velocity;
+    const BP = this.bgParams;
+    if (BP) {
+      const u = this.backdropUniforms;
+      u.uAbyss.value.fromArray(hexToRaw(BP.abyss));
+      u.uDeep.value.fromArray(hexToRaw(BP.deep));
+      u.uTeal.value.fromArray(hexToRaw(BP.teal));
+      u.uViolet.value.fromArray(hexToRaw(BP.violet));
+      u.uMagenta.value.fromArray(hexToRaw(BP.magenta));
+      u.uGold.value.fromArray(hexToRaw(BP.gold));
+      u.uAurora.value = BP.aurora;
+      u.uRainbow.value = BP.rainbow;
+      const pu = this.particleUniforms;
+      if (pu) {
+        pu.uP1.value.fromArray(hexToRaw(BP.particleTeal));
+        pu.uP2.value.fromArray(hexToRaw(BP.particleGold));
+        pu.uP3.value.fromArray(hexToRaw(BP.particleViolet));
+        pu.uP4.value.fromArray(hexToRaw(BP.particleRose));
+        pu.uPExcited.value.fromArray(hexToRaw(BP.particleExcited));
+      }
+      u.uVignette.value = BP.vignette;
+      this.renderer.toneMappingExposure = BP.exposure;
+    }
+    const FP = this.fluidParams;
+    if (FP) {
+      const u = this.backdropUniforms;
+      u.uWarp.value = FP.warp;
+      u.uVelLimit.value = FP.velocityLimit;
+      u.uDyeGain.value = FP.dyeGain;
+      u.uDyeBright.value = FP.dyeBrightness;
+      u.uDyeFil.value = FP.dyeOnFilaments;
+      u.uDyeCrest.value = FP.dyeOnCrests;
+      u.uTrailGlow.value = FP.trailGlow;
+      u.uSilkSwirl.value = FP.silkSwirl;
+    }
 
     this.particleUniforms.uTime.value = elapsed;
     this.particleUniforms.uScroll.value = sp;
@@ -701,8 +1069,14 @@ class ShaderBackground {
   dispose() {
     this.renderer.setAnimationLoop(null);
     this.timer.dispose();
-    this.wakeRT1.dispose();
-    this.wakeRT2.dispose();
+    if (this.fluid) {
+      const f = this.fluid;
+      [f.velocity.a, f.velocity.b, f.density.a, f.density.b, f.pressure.a, f.pressure.b, f.curl, f.divergence].forEach(
+        (rt) => rt.dispose()
+      );
+      Object.values(f.m).forEach((mat) => mat.dispose());
+    }
+    this.fluidBlank.dispose();
     this.scene.traverse((obj) => {
       if (obj.geometry) obj.geometry.dispose();
       if (obj.material) obj.material.dispose();
