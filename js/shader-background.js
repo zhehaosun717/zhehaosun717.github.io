@@ -492,6 +492,12 @@ class ShaderBackground {
       magenta: '#e6479e',
       gold: '#f2c261',
       aurora: 1.0, // overall strength of the silk aurora
+      rainbow: 1.0, // 1 = full built-in rainbow (includes red/pink), 0 = only the four colours above
+      particleTeal: '#39c5bb',
+      particleGold: '#f5c761',
+      particleViolet: '#a87afa',
+      particleRose: '#f273ad',
+      particleExcited: '#73faeb', // particles near the pointer
       vignette: 0.35,
       exposure: 1.1,
     };
@@ -510,6 +516,7 @@ class ShaderBackground {
       uMagenta: { value: new THREE.Vector3() },
       uGold: { value: new THREE.Vector3() },
       uAurora: { value: 1 },
+      uRainbow: { value: 1 },
       uVignette: { value: 0.35 },
       uWarp: { value: 0 },
       uVelLimit: { value: 1 },
@@ -548,6 +555,7 @@ class ShaderBackground {
         uniform vec3 uMagenta;
         uniform vec3 uGold;
         uniform float uAurora;
+        uniform float uRainbow;
         uniform float uVignette;
         uniform float uWarp;
         uniform float uVelLimit;
@@ -572,12 +580,26 @@ class ShaderBackground {
         // High-chroma Thin-Film Iridescent Spectral Palette anchored around #39C5BB:
         // Cycles smoothly: #39C5BB (Miku Teal) -> Electric Cyan (#00D2FF) -> Cosmic Violet (#8B5CF6)
         // -> Rose-Magenta (#F15BB5) -> Champagne Gold (#FFD166) -> #39C5BB
-        vec3 iridescentSpectrum(float phase) {
+        // The four tunable colours as a smooth loop (teal -> violet -> magenta -> gold -> teal)
+        vec3 paletteLoop(float phase) {
+          float q = fract(phase) * 4.0;
+          float k = smoothstep(0.0, 1.0, fract(q));
+          float i = floor(q);
+          vec3 a = i < 0.5 ? uTeal : i < 1.5 ? uViolet : i < 2.5 ? uMagenta : uGold;
+          vec3 b = i < 0.5 ? uViolet : i < 1.5 ? uMagenta : i < 2.5 ? uGold : uTeal;
+          return mix(a, b, k);
+        }
+
+        vec3 rainbowSpectrum(float phase) {
           vec3 a = vec3(0.50, 0.56, 0.68);
           vec3 b = vec3(0.48, 0.44, 0.42);
           vec3 c = vec3(1.0, 1.0, 1.0);
           vec3 d = vec3(0.45, 0.10, 0.24);
           return clamp(a + b * cos(6.2831853 * (c * phase + d)), 0.0, 1.0);
+        }
+
+        vec3 iridescentSpectrum(float phase) {
+          return mix(paletteLoop(phase), rainbowSpectrum(phase), uRainbow);
         }
 
         void main() {
@@ -711,6 +733,11 @@ class ShaderBackground {
     geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 4));
 
     this.particleUniforms = {
+      uP1: { value: new THREE.Vector3(0.224, 0.773, 0.733) },
+      uP2: { value: new THREE.Vector3(0.96, 0.78, 0.38) },
+      uP3: { value: new THREE.Vector3(0.66, 0.48, 0.98) },
+      uP4: { value: new THREE.Vector3(0.95, 0.45, 0.68) },
+      uPExcited: { value: new THREE.Vector3(0.45, 0.98, 0.92) },
       uTime: { value: 0 },
       uScroll: { value: 0 },
       uDPR: { value: dpr },
@@ -732,6 +759,11 @@ class ShaderBackground {
         uniform float uDPR;
         uniform vec3 uPointer3D;
         uniform float uFocalDepth;
+        uniform vec3 uP1;
+        uniform vec3 uP2;
+        uniform vec3 uP3;
+        uniform vec3 uP4;
+        uniform vec3 uPExcited;
 
         varying vec3 vColor;
         varying float vAlpha;
@@ -775,10 +807,10 @@ class ShaderBackground {
 
           gl_PointSize = clamp(baseSize * bokehExpand * (perspectiveScale * 0.065) * uDPR, 1.5, 38.0 * uDPR);
 
-          vec3 mikuTeal      = vec3(0.224, 0.773, 0.733); // #39C5BB
-          vec3 champagneGold = vec3(0.960, 0.780, 0.380);
-          vec3 cosmicViolet  = vec3(0.660, 0.480, 0.980);
-          vec3 coralRose     = vec3(0.950, 0.450, 0.680);
+          vec3 mikuTeal      = uP1;
+          vec3 champagneGold = uP2;
+          vec3 cosmicViolet  = uP3;
+          vec3 coralRose     = uP4;
 
           vec3 col;
           if (rand < 0.36) {
@@ -791,7 +823,7 @@ class ShaderBackground {
             col = coralRose;
           }
 
-          vec3 excitedCol = mix(champagneGold, vec3(0.45, 0.98, 0.92), sin(rand * 12.0) * 0.5 + 0.5);
+          vec3 excitedCol = mix(champagneGold, uPExcited, sin(rand * 12.0) * 0.5 + 0.5);
           vColor = mix(col, excitedCol, clamp(force * 0.85, 0.0, 1.0));
 
           float twinkle = 0.65 + 0.35 * sin(uTime * 1.6 + rand * 30.0 + rx * 10.0);
@@ -1000,6 +1032,15 @@ class ShaderBackground {
       u.uMagenta.value.fromArray(hexToRaw(BP.magenta));
       u.uGold.value.fromArray(hexToRaw(BP.gold));
       u.uAurora.value = BP.aurora;
+      u.uRainbow.value = BP.rainbow;
+      const pu = this.particleUniforms;
+      if (pu) {
+        pu.uP1.value.fromArray(hexToRaw(BP.particleTeal));
+        pu.uP2.value.fromArray(hexToRaw(BP.particleGold));
+        pu.uP3.value.fromArray(hexToRaw(BP.particleViolet));
+        pu.uP4.value.fromArray(hexToRaw(BP.particleRose));
+        pu.uPExcited.value.fromArray(hexToRaw(BP.particleExcited));
+      }
       u.uVignette.value = BP.vignette;
       this.renderer.toneMappingExposure = BP.exposure;
     }
