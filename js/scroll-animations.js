@@ -317,13 +317,8 @@
     const section = document.querySelector('.news');
     if (!section) return;
 
-    // Reduced motion: CSS already forces labels/titles visible
+    // Reduced motion: CSS already forces titles visible
     if (isReducedMotion) {
-      const label = section.querySelector('.section-label');
-      if (label) {
-        label.style.opacity = '1';
-        label.style.transform = 'none';
-      }
       section.querySelectorAll('.section-title .text-reveal-inner').forEach((el) => {
         el.style.transform = 'none';
         el.style.opacity = '1';
@@ -344,16 +339,6 @@
       }
     });
 
-    const label = section.querySelector('.section-label');
-    if (label) {
-      tl.to(label, {
-        opacity: 1,
-        y: 0,
-        duration: 0.7,
-        ease: 'power3.out',
-      });
-    }
-
     const titleInners = section.querySelectorAll('.section-title .text-reveal-inner');
     if (titleInners.length) {
       tl.to(titleInners, {
@@ -361,7 +346,7 @@
         duration: 1.1,
         stagger: 0.14,
         ease: 'power4.out',
-      }, label ? '-=0.35' : 0);
+      }, 0);
     }
 
     gsap.utils.toArray(section.querySelectorAll('.news-item')).forEach((item, i) => {
@@ -397,15 +382,8 @@
       }
     });
 
-    // Section label — cinematic typewriter entry
-    tl.to(section.querySelector('.section-label'), {
-      opacity: 1,
-      y: 0,
-      duration: 0.7,
-      ease: 'power3.out',
-    })
-    // Section title clip reveal with scale accent
-    .to(section.querySelectorAll('.section-title .text-reveal-inner'), {
+    // Section title clip reveal
+    tl.to(section.querySelectorAll('.section-title .text-reveal-inner'), {
       y: '0%',
       duration: 1.1,
       stagger: 0.14,
@@ -487,21 +465,6 @@
     const section = document.querySelector('.works');
     if (!section) return;
 
-    // Section label — glow enter
-    gsap.fromTo(section.querySelector('.section-label'),
-      { opacity: 0, y: 25 },
-      {
-        opacity: 1,
-        y: 0,
-        duration: 0.7,
-        ease: 'power3.out',
-        scrollTrigger: {
-          trigger: section,
-          start: 'top 85%',
-          end: 'bottom 10%',
-          toggleActions: 'play reverse play reverse',
-        }
-      });
 
     // Marquee: fade in
     const marquee = section.querySelector('.works-marquee');
@@ -605,15 +568,7 @@
       }
     });
 
-    tl.fromTo(section.querySelector('.section-label'),
-      { opacity: 0, y: 25 },
-      {
-        opacity: 1,
-        y: 0,
-        duration: 0.7,
-        ease: 'power3.out',
-      })
-    .to(section.querySelectorAll('.section-title .text-reveal-inner'), {
+    tl.to(section.querySelectorAll('.section-title .text-reveal-inner'), {
       y: '0%',
       duration: 1.1,
       stagger: 0.14,
@@ -657,14 +612,11 @@
       }
     });
 
-    tl.fromTo(section.querySelector('.section-label'),
-      { opacity: 0, y: 25 },
-      {
-        opacity: 1,
-        y: 0,
-        duration: 0.7,
-        ease: 'power3.out',
-      })
+    tl.to(section.querySelectorAll('.section-title .text-reveal-inner'), {
+      y: '0%',
+      duration: 1.1,
+      ease: 'power4.out',
+    })
     .fromTo(section.querySelector('.social-links'),
       { opacity: 0, y: 30 },
       {

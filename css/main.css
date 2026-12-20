@@ -382,16 +382,6 @@ body:has(button:hover) .cursor-dot {
   margin-bottom: 2.25rem;
 }
 
-.section-label {
-  font-size: 0.7rem;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-  color: var(--accent-teal);
-  margin-bottom: 1rem;
-  opacity: 0;
-  transform: translateY(20px);
-}
-
 .section-title {
   font-family: var(--font-serif);
   font-size: clamp(2.5rem, 6vw, 5rem);
@@ -513,15 +503,6 @@ body:has(button:hover) .cursor-dot {
   padding: 7rem 2rem 5rem;
   text-align: center;
   position: relative;
-}
-
-.cv-section-label {
-  display: block;
-  font-size: 0.7rem;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-  color: var(--accent-teal);
-  margin-bottom: 1rem;
 }
 
 .cv-section-title {
@@ -1601,7 +1582,6 @@ html.system-cursor .cursor {
     opacity: 1 !important;
   }
 
-  .section-label,
   .scroll-indicator,
   .portrait-frame,
   .research-item,
