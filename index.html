@@ -3,488 +3,103 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Zhehao Sun</title>
-  <meta name="description" content="Zhehao Sun is a game designer and MA student at UBC Okanagan. Research interests: game mechanics, player experience, procedural content generation and AI-assisted game design.">
+  <title>Zhehao Sun · SUNAMI-01 Handheld Archive</title>
+  <meta name="description" content="Zhehao Sun is a game designer and MA student at UBC Okanagan. Interactive translucent glacier-purple handheld archive with 8 peer-reviewed 2026 publications, CV, and selected works.">
   <meta name="author" content="Zhehao Sun">
-  <meta name="keywords" content="game designer, researcher, Unreal Engine, Three.js, interactive design, UBC, SCAD, game-based learning, shader, VFX">
-
-  <!-- Open Graph -->
-  <meta property="og:title" content="Zhehao Sun">
-  <meta property="og:description" content="Zhehao Sun is a game designer and MA student at UBC Okanagan. Research interests: game mechanics, player experience, procedural content generation and AI-assisted game design.">
-  <meta property="og:type" content="website">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎮</text></svg>">
-
-  <!-- Styles -->
-  <link rel="stylesheet" href="css/main.css">
-
-  <!-- Three.js r186 Import Map (per threejs-fundamentals skill) -->
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"
+  <meta name="theme-color" content="#080c15">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='14' width='56' height='36' rx='10' fill='%238c92b6'/%3E%3Crect x='17' y='21' width='30' height='22' rx='3' fill='%23080d1a'/%3E%3Ccircle cx='51' cy='28' r='3' fill='%23e8f700'/%3E%3C/svg%3E">
+  <style>
+    html{background:#000}
+    #primer{position:fixed;inset:0;z-index:100;display:grid;place-items:center;overflow:hidden;
+      background:#000;pointer-events:none}
+    #primer svg{grid-area:1/1;width:min(29.38vh,45.54vw);height:auto}
+    #primer canvas{grid-area:1/1;width:100%;height:100%;min-width:0;min-height:0;visibility:hidden}
+    #primer canvas.presented{visibility:visible}
+    #primer canvas+svg{display:none}
+    @media(prefers-reduced-motion:reduce){
+      #primer canvas.presented{display:none}
+      #primer canvas.presented+svg{display:block}
     }
-  }
-  </script>
+  </style>
+  <script>
+    // Start fetching the meshes in parallel with the renderer download.
+    if(new URLSearchParams(location.search).get('fetch')!=='serial'){
+      const meshes=['console-gba','cartridge'];
+      if(new URLSearchParams(location.search).get('props')!=='off')meshes.push('player-desk');
+      for(const file of meshes){
+        const link=document.createElement('link');
+        link.rel='preload';link.as='fetch';link.crossOrigin='anonymous';
+        link.href='./models/'+file+'.glb';link.fetchPriority='low';
+        document.head.append(link);
+      }
+    }
+    window.addEventListener('error',e=>{
+      if(e.target?.type==='module')document.querySelector('#primer')?.remove();
+    },true);
+  </script>
+  <link rel="preload" as="font" href="./fonts/jersey-10.woff2" type="font/woff2" crossorigin>
+  <link rel="preload" as="image" href="./media/studio-lcd.webp">
+  <script type="module" crossorigin src="./assets/main-DvpjQVeE.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/preload-helper-B5U0W3t5.js">
+  <link rel="modulepreload" crossorigin href="./assets/urlState-Cmlx6UMy.js">
+  <link rel="modulepreload" crossorigin href="./assets/lake-CxvLT5tk.js">
+  <link rel="stylesheet" crossorigin href="./assets/urlState-CXeLwuYj.css">
 </head>
 <body>
+  <a href="#reader-heading" class="skip-link visually-hidden">Skip to main content</a>
 
-  <!-- Loading Screen -->
-  <div class="loader" id="loader">
-    <div class="loader-counter" id="loader-counter">0</div>
-    <div class="loader-text">Loading...</div>
+  <!-- Single centralized polite live region (never inside inert DOM) -->
+  <div id="live-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Full-viewport Three.js Stage (Top ~17% cartridge rack + Giant centered GBA) -->
+  <canvas id="stage-canvas" aria-label="Interactive 3D glacier-purple handheld console and top cartridge archive shelf displaying Zhehao Sun's research portfolio"></canvas>
+  <script>
+    // Capture one deliberate intent during module download / WebGL compilation.
+    const preflight=new AbortController();
+    window.consumeIntent=()=>{preflight.abort();return preflight.intent};
+    document.querySelector('#stage-canvas').addEventListener('pointerdown',e=>{
+      if(e.button===0)preflight.intent={button:0,clientX:e.clientX,clientY:e.clientY,pointerType:e.pointerType};
+    },{signal:preflight.signal});
+    window.addEventListener('keydown',e=>{
+      if(['Enter',' ','Escape'].includes(e.key))preflight.intent='start';
+    },{signal:preflight.signal});
+  </script>
+
+  <!-- The SVG and projected SUN paths are inlined. No video download during boot. -->
+  <div id="primer" role="status" aria-label="Loading Sunami">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="-155 -155 310 310" aria-hidden="true">
+  <path fill="#ffffff" d="M123.86 -12.21L101.02 -115.74L58.01 -118.03L69.89 -61.93L49.88 -70.61L39.81 -119.01L-67.51 -124.74L-98.88 -86.53L-63.33 112.98L-15.02 111.41L-22.89 69.54L13.88 110.48L115.06 107.21L141.07 65.85L128.46 8.67L110.18 0.79ZM88.6 11.6L67.18 -89.25L24.96 -91.05L36.1 -36.4L16.54 -44.68L7.11 -91.82L-98.01 -96.3L-129 -58.74L-95.86 134.99L-48.64 133.11L-55.97 92.47L-20.36 131.99L78.8 128.04L104.74 87.56L92.92 31.93L75.05 24.41ZM101.02 -115.74L67.18 -89.25L88.6 11.6L123.86 -12.21ZM58.01 -118.03L24.96 -91.05L67.18 -89.25L101.02 -115.74ZM58.01 -118.03L24.96 -91.05L36.1 -36.4L69.89 -61.93ZM49.88 -70.61L16.54 -44.68L36.1 -36.4L69.89 -61.93ZM39.81 -119.01L7.11 -91.82L16.54 -44.68L49.88 -70.61ZM-67.51 -124.74L-98.01 -96.3L7.11 -91.82L39.81 -119.01ZM-67.51 -124.74L-98.01 -96.3L-129 -58.74L-98.88 -86.53ZM-98.88 -86.53L-129 -58.74L-95.86 134.99L-63.33 112.98ZM-63.33 112.98L-95.86 134.99L-48.64 133.11L-15.02 111.41ZM-22.89 69.54L-55.97 92.47L-48.64 133.11L-15.02 111.41ZM-22.89 69.54L-55.97 92.47L-20.36 131.99L13.88 110.48ZM13.88 110.48L-20.36 131.99L78.8 128.04L115.06 107.21ZM141.07 65.85L104.74 87.56L78.8 128.04L115.06 107.21ZM128.46 8.67L92.92 31.93L104.74 87.56L141.07 65.85ZM110.18 0.79L75.05 24.41L92.92 31.93L128.46 8.67ZM123.86 -12.21L88.6 11.6L75.05 24.41L110.18 0.79Z"/>
+  <path fill="#ffffff" d="M123.86 -12.21L101.02 -115.74L58.01 -118.03L69.89 -61.93L49.88 -70.61L39.81 -119.01L-67.51 -124.74L-98.88 -86.53L-63.33 112.98L-15.02 111.41L-22.89 69.54L13.88 110.48L115.06 107.21L141.07 65.85L128.46 8.67L110.18 0.79Z"/>
+  <path fill="#000000" d="M-81.36 -32.42L99.36 43.23L103.58 63L49 63.83L56.51 100.95L111.33 99.34L134.65 62.53L123.8 13.11L-52.42 -62.54L-56.1 -82.28L0.58 -80.11L-6.32 -114.88L-62.73 -117.76L-90.57 -83.6ZM17.74 -42.81L104.66 -4.47L117.32 -16.43L96.87 -109.62L66.44 -111.17L79.14 -51.6L44.88 -66.41L35.29 -112.76L3.4 -114.39ZM-56.79 104.26L-23.19 103.28L-33.85 46.12L16.4 102.12L46.6 101.24L31.78 27.26L-2.67 12.6L4.49 49.53L-45.3 -6.08L-79.03 -19.45Z"/>
+</svg>
   </div>
+  <script>(()=>{const O=document.getElementById("primer"),Q=matchMedia("(prefers-reduced-motion: reduce)"),z=new URLSearchParams(location.search).get("loader");let E,e0,t0,a0,V=!1,B=!1,o0=!1;const d0=new Promise(i=>{a0=i});function X(){E?.terminate(),cancelAnimationFrame(e0),clearTimeout(t0)}function I(){X(),O.remove(),a0(),delete window.skipPrimer}function r0(){if(!V||!B||o0||!O.isConnected)return;if(o0=!0,X(),performance.mark("sunami-reveal"),Q.matches||!O.animate)return I();const i={duration:150,easing:"cubic-bezier(.32,0,.34,1)",fill:"forwards"};O.firstElementChild.animate([{transform:"scale(1)"},{transform:"scale(.92)"}],i);const u=O.animate([{opacity:1},{opacity:0}],i);u.onfinish=u.oncancel=I}if(window.showStage=(i=!1)=>(V=!0,performance.mark("sunami-first-frame"),!O.isConnected||i||Q.matches?I():(B||(t0=setTimeout(I,z==="full"?9e3:5500)),r0(),d0)),window.skipPrimer=()=>{V&&I()},z==="off")return I();if(Q.matches||!window.Path2D||location.hash){B=!0;return}const P=document.createElement("canvas"),Y={rings:[[[64.15,2.8393],[64.15,64.15],[35.85,64.15],[35.85,31.1297],[24.15,35.8097],[24.15,64.15],[-41.719,64.15],[-64.15,41.719],[-64.15,-64.15],[-36.85,-64.15],[-36.85,-42.2339],[-20.0476,-64.15],[41.719,-64.15],[64.15,-41.719],[64.15,-9.2162],[53.2892,-4.7633]],[[-60,12],[40,-29],[40,-40],[6,-40],[6,-60],[40,-60],[60,-40],[60,-12],[-40,29],[-40,40],[-6,40],[-6,60],[-40,60],[-60,40]],[[0,19],[50,-2],[60,5],[60,60],[40,60],[40,25],[20,33],[20,60],[0,60]],[[-60,-60],[-41,-60],[-41,-30],[-18,-60],[0,-60],[0,-20],[-19,-12],[-19,-32],[-42,-2],[-60,5]]],frames:[[480,.848377,-.24554,1.048078,-25.329998,.115831,-1.293982,-.407615,9.833998,.700903,.224951,-.676854,149],[481,.869186,-.258421,1.027869,-23.953091,.085555,-1.296697,-.408689,9.365922,.690788,.213599,-.690788,145.333328],[482,.895472,-.271332,1.007147,-21.98457,.054392,-1.303563,-.409034,8.72037,.680307,.202218,-.704479,141.666672],[483,.924571,-.2871,.994808,-20.700001,.023873,-1.318308,-.411696,8.280001,.669468,.190809,-.717917,138],[484,1.060887,-.414644,1.072003,-21.42,.003443,-1.44114,-.575524,7.65,.636571,.241922,-.732291,102],[485,1.035345,-.375583,1.09862,-22.205257,.02591,-1.448466,-.534121,8.42994,.651981,.224951,-.724098,108.333336],[486,1.004732,-.332283,1.108978,-22.034977,.045465,-1.442157,-.486968,9.041681,.667095,.207912,-.715372,114.666664],[487,.970496,-.287374,1.107375,-21.174999,.062246,-1.42533,-.436922,9.559002,.681896,.190809,-.706124,121],[488,.922147,-.247688,1.107093,-21.095757,.080949,-1.399597,-.391142,10.075669,.703685,.179375,-.687497,134.666672],[489,.873086,-.209558,1.103134,-20.667183,.092725,-1.371941,-.342286,9.719924,.724869,.167916,-.668109,148.333328],[490,.824808,-.173851,1.099769,-20.250002,.101133,-1.345488,-.294907,9.071999,.745418,.156434,-.647982,162],[491,.780656,-.157887,1.096773,-19.55904,.081865,-1.324836,-.254236,8.505657,.765023,.130526,-.630636,170],[492,.739705,-.143725,1.09956,-19.3253,.063853,-1.309708,-.218801,8.385407,.783694,.104528,-.612289,178],[493,.703001,-.130944,1.108194,-19.353382,.045867,-1.301375,-.187151,8.487235,.801379,.078459,-.592989,186],[494,.671618,-.119251,1.122857,-19.4,.026453,-1.300924,-.157903,8.536003,.818029,.052336,-.57279,194],[495,.635962,-.109268,1.146508,-19.686874,.01885,-1.305377,-.138264,8.465495,.838052,.038388,-.544238,206.800003],[496,.602245,-.099599,1.171464,-19.661081,.008543,-1.313038,-.11881,7.996317,.856911,.024432,-.514884,219.600006],[497,.569526,-.090137,1.197058,-19.327833,-.004292,-1.322688,-.099689,7.139963,.874572,.010472,-.484783,232.399994],[498,.536981,-.080798,1.2225,-18.700783,-.019427,-1.333116,-.081083,5.922789,.891001,-.003491,-.453988,245.199997],[499,.503914,-.071521,1.246893,-17.802002,-.036578,-1.343124,-.063199,4.385999,.90617,-.017452,-.422554,258],[500,.450365,-.064301,1.276557,-16.553696,-.049682,-1.351948,-.051053,2.669651,.926025,-.027186,-.376482,267.846924],[501,.393677,-.057063,1.304391,-15.609169,-.06182,-1.360527,-.041095,1.510655,.943451,-.036916,-.32945,277.693878],[502,.350809,-.047601,1.326626,-15.17065,-.053881,-1.370524,-.035069,1.012068,.955324,-.032622,-.293756,286.153076],[503,.305325,-.037931,1.34821,-15.135402,-.045661,-1.380868,-.028599,.701881,.965828,-.028327,-.257631,294.612274],[504,.257692,-.028068,1.368187,-15.344856,-.037341,-1.390938,-.021568,.542372,.974949,-.024031,-.221127,303.071503],[505,.208498,-.018034,1.385671,-15.618356,-.029126,-1.400118,-.013896,.489477,.982672,-.019735,-.184297,311.530701],[506,.15845,-.007858,1.399859,-15.753104,-.021245,-1.407789,-.005551,.492782,.988987,-.015439,-.147198,319.989899],[507,.112334,-.001042,1.410082,-15.556859,-.016894,-1.413654,25e-5,.498548,.993534,-.012969,-.112796,327.993256],[508,.066335,.005831,1.418107,-15.088892,-.013056,-1.418885,.006401,.463673,.996878,-.010499,-.078255,335.996643],[509,.020296,.012772,1.425417,-14.448004,-.009888,-1.424908,.012879,.343993,.999016,-.008028,-.043618,344],[510,-57e-6,.007487,1.43054,-14.000001,209e-6,-1.42998,.007485,-0,.99961,0,-.027922,350],[511,-.04,0,1.43,-14.240001,-0,-1.43,-0,-0,1,0,0,356],[512,.064844,.015254,-1.429008,-14.480001,.010242,-1.429887,-.014798,-0,-.999823,-.006981,-.017452,362],[513,.101512,.026189,-1.428655,-14.434104,-416e-6,-1.431722,-.026284,-.115474,-.999047,.001309,-.043619,369.5],[514,.137305,.037258,-1.430316,-13.887538,-.010133,-1.436354,-.038414,-.376993,-.997518,.009599,-.069753,377],[515,.173166,.048495,-1.432552,-13.146667,-.0193,-1.442354,-.0512,-.648848,-.995237,.017889,-.09583,384.5],[516,.209884,.059861,-1.433837,-12.544006,-.028256,-1.448284,-.064645,-.784,-.992206,.026177,-.121828,392],[517,.256408,.064183,-1.431699,-12.258651,-.039415,-1.453239,-.072244,-.679421,-.987477,.035601,-.153693,397.108307],[518,.303475,.068466,-1.426764,-12.207307,-.050488,-1.456868,-.080673,-.43238,-.981638,.045021,-.185363,402.216614],[519,.350244,.07273,-1.419279,-12.107871,-.061066,-1.459324,-.08986,-.178849,-.974697,.054438,-.216798,407.324921],[520,.39591,.077019,-1.409584,-11.663599,-.070759,-1.460773,-.099693,-.061855,-.966665,.063849,-.247956,412.433228],[521,.451138,.081851,-1.394653,-10.705403,-.068809,-1.462263,-.108102,-.579433,-.955616,.067121,-.286867,419.146576],[522,.50528,.086802,-1.378354,-9.370895,-.064714,-1.464442,-.116016,-1.84024,-.942992,.070391,-.325286,425.859924],[523,.559522,.091915,-1.361727,-7.963593,-.059656,-1.468559,-.123744,-3.386526,-.928814,.073661,-.36315,432.573303],[524,.61521,.097237,-1.345614,-6.806892,-.054753,-1.475846,-.131805,-4.730065,-.913108,.076931,-.400395,439.286652],[525,.673828,.102827,-1.33064,-6.243998,-.051034,-1.487517,-.14092,-5.351995,-.895899,.080199,-.436959,446],[526,.774921,.104934,-1.303469,-5.208002,-.029947,-1.513301,-.139722,-4.340003,-.863916,.069756,-.498782,434],[527,.783953,.117817,-1.339243,13.050004,-.27912,-1.518761,-.30224,101.790009,-.852472,.104528,-.512217,435],[528,.818247,.118883,-1.285246,11.528133,-.273233,-1.487661,-.316424,97.962509,-.833279,.113203,-.541138,425],[529,.8532,.119249,-1.2281,8.300002,-.249267,-1.459125,-.31821,85.489998,-.813046,.121869,-.569301,415],[530,2.784824,-.084159,-.148212,8.988,-.134947,-2.571333,-1.074375,-7.704006,-.032125,.390731,-.919944,642],[531,2.794016,-.088007,-.137416,9.18419,-.134714,-2.574814,-1.088714,-8.267201,-.027623,.394754,-.918371,643.161377],[532,2.799716,-.091585,-.126797,9.630634,-.134215,-2.574931,-1.102065,-8.615889,-.023136,.39877,-.916759,644.322754],[533,2.802793,-.09501,-.116188,10.161929,-.133488,-2.572518,-1.11465,-8.803116,-.018665,.402778,-.915107,645.484131],[534,2.804109,-.098407,-.105413,10.611618,-.132571,-2.568404,-1.126707,-8.882317,-.01421,.406779,-.913416,646.645508],[535,2.804525,-.10191,-.094283,10.811886,-.131504,-2.563416,-1.138487,-8.907342,-.009772,.410771,-.911686,647.806885],[543,2.00703,-.283992,.654354,5.999998,-.036293,-1.992062,-.753185,2.400009,.338844,.325568,-.882718,600],[544,1.9623,-.296254,.749255,4.958253,-.004244,-1.976428,-.770337,1.202011,.383407,.333807,-.861146,601],[545,1.920586,-.308905,.842847,4.815991,.029634,-1.967622,-.788661,-0,.426612,.34202,-.837272,602],[554,3.164565,.019741,-.858727,16.337255,-.247704,-3.117977,-.984246,-7.504704,-.244031,.312467,-.918049,733.599304],[568,1.790073,-.384795,1.028453,-7.152005,.01296,-1.959288,-.755671,2.384001,.517983,.309017,-.797623,596],[573,2.49971,.092808,-.900526,12.831258,-.218475,-2.504522,-.864455,-2.583672,-.32249,.335425,-.88515,580.600098],[580,2.291788,.084752,-.862071,12.599999,-.205173,-2.31576,-.773086,-2.09999,-.338844,.325568,-.882718,1050],[586,1.957549,-.001461,-.451836,5.185694,-.159409,-1.88204,-.684571,1.728586,-.20761,.348929,-.913863,864.285217],[599,1.962988,-.263264,.48887,4.779985,-.058479,-1.884178,-.779795,4.779985,.272952,.358368,-.892787,956],[604,1.867587,-.194898,.206243,7.75802,-.100496,-1.738319,-.732458,4.310009,.145044,.374607,-.915769,862],[610,1.611246,-.179971,.424863,4.85999,-.031559,-1.582639,-.550674,2.429995,.278062,.309017,-.9095,810],[648,1.524681,-.196887,.510913,5.775009,-.020301,-1.53095,-.529334,3.300022,.341782,.300706,-.890372,825],[653,1.412701,-.300288,.801621,6.093207,.012238,-1.539604,-.598271,3.481857,.521813,.310326,-.794613,870.458191]],depth:18,ink:18.58};if(!Y){B=!0;return}function i0(i,u,A){const{frames:C,rings:L,depth:U,ink:H}=A,v=i.width,m=i.height,T=Math.min(m,v*1.55)*1016/1072/1e3,k=v/(2*T),g=m/(2*T),S=typeof document>"u"&&typeof self<"u",l=i.getContext("2d",{alpha:!1,desynchronized:S}),t=u.getContext("2d",{desynchronized:S});if(!t||!l)throw Error("SUN requires canvas");const n="#000000",x="#ffffff",q=e=>{let o=0;for(;o+1<C.length&&C[o+1][0]<=e;)o++;return C[o]};function $(e,o,r,h){const f=1e3/(e[9]*o+e[10]*r+e[11]*h+e[12]);return[f*(e[1]*o+e[2]*r+e[3]*h+e[4]),f*(e[5]*o+e[6]*r+e[7]*h+e[8])]}function b(e,o=!0){t.moveTo(...e[0]);for(let r=1;r<e.length;r++)t.lineTo(...e[r]);o&&t.closePath()}function N(e,o,r){t.beginPath(),b(e,!1),t.strokeStyle=o,t.lineWidth=r,t.stroke()}function R(e){let o=0;for(let r=0;r<e.length;r++){const[h,f]=e[r],[w,d]=e[(r+1)%e.length];o+=h*d-w*f}return o}function p(e,o,r,h,f=0){const w=(c,a)=>c.map(([s,W])=>$(e,s,W,a)),d=w(L[0],U),y=w(L[0],-U),j=L.slice(1).map(c=>w(c,H)),D=R(d)<-.5,F=d.map((c,a)=>{const s=(a+1)%d.length;return[c,y[a],y[s],d[s]]});if(f){t.lineJoin="round",t.beginPath(),b(y),d.forEach((c,a)=>{t.moveTo(...c),t.lineTo(...y[a])}),t.lineWidth=f*.62,t.strokeStyle=r,t.stroke(),t.beginPath(),b(d),t.lineWidth=f,t.strokeStyle=o,t.stroke(),t.beginPath();for(const c of j)b(c);t.lineWidth=f*.86,t.strokeStyle=h,t.stroke();return}t.beginPath();for(const c of[y,d,...F])b(R(c)>0?c:c.slice().reverse());if(t.fillStyle=r,t.fill(),!!D){t.beginPath(),b(d),t.fillStyle=o,t.fill(),t.beginPath();for(const c of j)b(c);t.fillStyle=h,t.fill()}}function f0(e,o,r,h){t.beginPath();for(let f=-36;f<=36;f++)for(const w of[!0,!1]){let d=!1;for(let y=-9;y<=9;y++){const j=w?y*57:f*14,D=w?f*14:y*57;if(e[9]*j+e[10]*D+e[11]*o+e[12]<40){d=!1;continue}const F=$(e,j,D,o);d?t.lineTo(...F):t.moveTo(...F),d=!0}}t.lineWidth=h,t.strokeStyle=r,t.stroke()}const _=t.createImageData(96,96);let G=2749;const M=()=>(G=Math.imul(G,1664525)+1013904223>>>0,G/4294967296);for(let e=0;e<_.data.length;e+=4)_.data.set([0,0,0,M()*33],e);const K=typeof OffscreenCanvas=="function"?new OffscreenCanvas(96,96):document.createElement("canvas");K.width=K.height=96,K.getContext("2d",{desynchronized:S}).putImageData(_,0,0);const h0=l.createPattern(K,"repeat");function u0(e){G=e*31817+451;const o=q(e),r=e<494,h=e>=494&&e<=525,f=e>=494&&e<=502||e>=509&&e<=513||e>=535&&e<=537||e>=558&&e<=563||e>=586&&e<=594||e>=654&&e<=662,w=e>=565&&e<=572||e>=591&&e<=596||e>=531&&e<541,d=e>=545&&e<=547||e===597||e===598||e>=648&&e<=652,y=e===541||e===542||e>=548&&e<=553||e>=599&&e<=603||e===607,j=e>=526&&e<=533||e===543||e===544,D=e>=490&&e<=502||e>=530&&e<535||e===537||e>=566&&e<=570||e>=589&&e<=591||e>=604&&e<=608||e===613||e===653||e===761||e===762,F=e>=609;if(t.setTransform(T,0,0,T,v/2,m/2),t.globalAlpha=1,t.globalCompositeOperation="source-over",t.fillStyle=n,t.fillRect(-k-1,-g-1,2*k+2,2*g+2),(f||r)&&(f0(o,h?-40:-110,e===586||e===559||e===560?"#da364c62":"#c3ced944",.95),(h||r||e>=592&&e<=594||e>=660)&&f0(q(501),-120,"#d8d6ce32",.85)),h&&e<509||r||e>=514&&e<=522)for(let a=3;a>=1;a--)t.save(),t.translate(-a*(e<512?50:94),0),t.globalAlpha=.105/a,p(q(Math.max(480,e-a*2)),x,x,x,a===1?0:2.4),t.restore();if(e>=597&&e<=603||e>=648&&e<=651)for(let a=0;a<5;a++){const s=a*1.24+e*.26;t.beginPath(),t.arc(0,0,300+20*a,s,s+.16+M()*.67),t.lineWidth=a===2?2:1,t.strokeStyle=a===1?"#ff674e77":"#d4dfec57",t.stroke()}const c=()=>p(o,x,F?x:"#d8d8d8",n);if(r)t.globalAlpha=e<=483?.62:.92,e===484||e===485||e===486||e===492||e===493?(t.save(),t.translate(e<487?-26:22,-8),t.globalAlpha=.5,p(o,"#8c1f3a","#b93248","#49caba"),t.restore(),p(o,"#bf354744","#4a50df7a","#49caba8e",3.1)):(p(o,n,n,n),p(o,"#eae8dd","#9b9ea4","#f8f9ef",e<489?1.6:2.65)),t.globalAlpha=1;else if(d)p(o,n,n,n),p(o,"#ada89c","#78787a","#d3d6e0",1.85),t.save(),t.translate(4,-1),t.globalAlpha=.3,p(o,"#ee604c","#508fac","#fefdec",1.25),t.restore();else if(y){const a={541:["#ef3254","#3769ae"],542:["#ffd043","#344dd9"],548:["#f93958","#229ac6"],549:["#4ad58d","#e8b93e"],550:["#4ad58d","#e8b93e"],551:["#4452f2","#ff3162"],552:["#e6ca30","#f5eee0"],553:["#9f2433",n],599:["#4486ef","#f6345b"],600:["#3758e0","#ffca41"],601:["#fe3454","#495bff"],602:["#eacf29","#fffbe2"],603:["#c72d4c",n],607:["#3884f6","#f53b58"]}[e];t.save(),t.translate(9,-4),t.globalAlpha=.5,p(o,a[1],a[1],a[0]),t.restore(),p(o,a[0],a[0],a[1])}else if(j){const a={526:185,527:142,528:125,529:118,530:84,531:69,532:61,533:44,543:67,544:74}[e];for(const s of[-1,0,1]){t.save(),t.beginPath();const W=(e<530?-.63:.49)*k,c0=s===-1?-g-1500:s===0?-90:95,n0=s===1?g+1500:s===0?95:-90;b([[-k,c0-W],[k,c0+W],[k,n0+W],[-k,n0-W]]),t.clip(),t.translate(a*s*-1.63,a*(s*.9+(e<530?-.38:0))),e===543||e===544?p(o,"#933545","#6f2140","#3843ac"):c(),t.restore()}}else{if(e===510||e===511||e===512){const a=e===511?1:e===510?.55:.27;t.save(),t.translate(-37,6),t.scale(a,1),t.beginPath(),b([[-59,-296],[57,-296],[57,-140],[331,-31],[304,73],[57,-12],[57,335],[-59,335],[-59,106],[-326,-3],[-301,-97],[-59,-12]]),t.fillStyle="#c9c9c7",t.fill(),t.strokeStyle="#878889",t.lineWidth=1.4,t.stroke(),t.restore()}if(e>=503&&e<=505||e===510||e===511||e===512){t.save(),t.globalAlpha=.42;const a=e===511?1.24:e===510?1.09:e===512?1.15:1.05;t.scale(a,1.15),p(o,"#dfdfe0","#bbbfc7",n),t.restore()}(e===538||e===539||e===540||e===579)&&(t.globalAlpha=.58),c(),t.globalAlpha=1}if(f&&e>=558||h&&e<=501)for(let a=0;a<27;a++){const s=(M()-.5)*k*1.5;N([[s,-g],[s+M()*28-14,g]],a%3?"#d3d7e525":"#ff594b50",.6+M())}if(l.resetTransform(),l.globalAlpha=1,l.fillStyle=n,l.fillRect(0,0,v,m),D){let a=0;for(;a<m;){const s=Math.min(m-a,Math.max(1,Math.round(T*(M()>.92?26:2+M()*6)))),W=(M()-.5)*(e<502?18:e>610?8:12);l.drawImage(u,0,a,v,s,Math.round(T*W),a,v,s),a+=s}}else l.drawImage(u,0,0);if((w||r||f)&&(l.save(),l.translate(-Math.floor(M()*96),-Math.floor(M()*96)),l.globalAlpha=w?.68:.35,l.fillStyle=h0,l.fillRect(0,0,v+96,m+96),l.restore()),e>=729&&e<=735||e>=915&&e<=924||e>=949){const a=e>=949?.86*(e-948)/12:e>=915?.27*Math.sin((e-914)*Math.PI/11):.38*Math.sin((e-728)*Math.PI/8);l.globalAlpha=Math.max(0,Math.min(1,a)),l.fillStyle=n,l.fillRect(0,0,v,m),l.globalAlpha=1}}return u0}const l0=Math.min(devicePixelRatio,1440/innerWidth,1100/innerHeight);P.width=Math.max(1,Math.round(innerWidth*l0)),P.height=Math.max(1,Math.round(innerHeight*l0)),P.setAttribute("aria-hidden","true"),O.prepend(P);function Z(i){i==="paint"&&P.classList.add("presented"),i==="lock"&&performance.mark("sunami-lock"),i==="end"&&(X(),B=!0,r0())}function J(){P.remove(),Z("end")}function s0(i,u,A,C,L,U){const H=typeof OffscreenCanvas=="function"?new OffscreenCanvas(i.width,i.height):document.createElement("canvas");H.width=i.width,H.height=i.height;const v=u(i,H,A),m=C?[[0,480],[3053.05,663]]:[[0,480],[115,494],[418,526],[660,554],[797,580],[1031,609],[1172,648],[1320,663]],T=C?2300:140;let k,g=0,S=1,l=480,t;v(l),U("paint");function n(x){if(g+=Math.min(50,Math.max(0,x-(k??x))),k=x,t===void 0){for(;S<m.length-1&&g>=m[S][0];)S++;const[q,$]=m[S-1],[b,N]=m[S],R=g>=b?N:Math.floor($+(N-$)*(g-q)/(b-q));R!==l&&(v(R),l=R),R===663&&(t=g,U("lock"))}else if(g-t>=T){U("end");return}L(n)}L(n)}if(z!=="main"&&window.Worker&&window.OffscreenCanvas&&P.transferControlToOffscreen){const i=`self.onmessage=({data})=>{
+      (${s0.toString()})(data.surface,${i0.toString()},data.geometry,data.full,
+        fn=>self.requestAnimationFrame(fn),kind=>self.postMessage(kind));
+    };`,u=URL.createObjectURL(new Blob([i],{type:"text/javascript"}));let A;try{E=new Worker(u,{name:"Sunami"}),E.onmessage=C=>Z(C.data),E.onerror=J,A=P.transferControlToOffscreen(),E.postMessage({surface:A,geometry:Y,full:z==="full"},[A]);return}catch{if(E?.terminate(),A)return J()}finally{URL.revokeObjectURL(u)}}try{s0(P,i0,Y,z==="full",i=>{e0=requestAnimationFrame(u=>{try{i(u)}catch{J()}})},Z)}catch{J()}})();
+</script>
 
-  <!-- Scroll Progress -->
-  <div class="scroll-progress"></div>
+  <main class="reader-overlay su-ui" id="reader-overlay" data-screen-theme="dark" hidden tabindex="-1">
+  <dialog id="work-dialog" class="work-dialog" data-screen-theme="dark" closedby="any" aria-labelledby="work-dialog-title">
+    <div class="work-dialog-shell" id="work-dialog-shell"></div>
+  </dialog>
+    <div class="reader-lcd-layer" id="reader-lcd-layer" aria-hidden="true"></div>
+    <div class="reader-surface" id="reader-surface">
+      <div class="reader-body" id="reader-body"></div>
 
-  <!-- Custom Cursor -->
-  <div class="cursor" id="cursor">
-    <div class="cursor-dot"></div>
-    <div class="cursor-ring"></div>
+      <footer class="reader-footer" id="reader-footer">
+        <p>© 2026 Zhehao Sun · UBC Okanagan MA IGS · Supervised by Dr. Megan Smith</p>
+        <p class="reader-footer-note" id="reader-meta-mode">FRAMED_ZOOM · LCD 0%</p>
+      </footer>
+    </div>
+    <section id="device-settings" aria-label="Settings" tabindex="-1" hidden></section>
+  </main>
+
+
+  <!-- Graceful WebGL fallback banner (hidden when WebGL succeeds) -->
+  <div class="webgl-fallback" id="webgl-fallback" hidden>
+    <p>3D 渲染暂不可用，已自动切换至掌机 Archive OS 阅读模式。</p>
   </div>
-
-  <!-- Three.js Canvas -->
-  <canvas id="three-canvas"></canvas>
-
-  <!-- Background overlay — dynamic shape mask driven by scroll -->
-  <div id="bg-overlay"></div>
-
-  <!-- Navigation -->
-  <nav class="nav" id="nav">
-    <a href="#hero" class="nav-logo" aria-label="Home"></a>
-    <ul class="nav-links" id="nav-links">
-      <li><a href="#about">About</a></li>
-      <li><a href="#research">Research</a></li>
-      <li><a href="#works">Works</a></li>
-      <li><a href="#cv">CV</a></li>
-      <li><a href="#contact">Contact</a></li>
-    </ul>
-    <button class="nav-toggle" id="nav-toggle" aria-label="Toggle navigation">
-      <span></span>
-      <span></span>
-      <span></span>
-    </button>
-  </nav>
-
-  <!-- Content Layer -->
-  <div class="content-layer">
-
-    <!-- ======================== HERO ======================== -->
-    <section class="section hero" id="hero">
-      <h1 class="hero-title">
-        <span class="text-reveal"><span class="text-reveal-inner">Zhehao</span></span>
-        <span class="text-reveal"><span class="text-reveal-inner">Sun</span></span>
-      </h1>
-      <p class="hero-subtitle">
-        <span class="text-reveal"><span class="text-reveal-inner">Game Designer & MA Student</span></span>
-      </p>
-      <div class="scroll-indicator">
-        <span>Scroll</span>
-        <div class="scroll-line"></div>
-      </div>
-    </section>
-
-    <!-- ======================== ABOUT ======================== -->
-    <section class="section about" id="about">
-      <span class="section-label">01 — About</span>
-      <h2 class="section-title">
-        <span class="text-reveal"><span class="text-reveal-inner">About Me</span></span>
-      </h2>
-
-      <div class="about-grid">
-        <div class="about-portrait">
-          <div class="portrait-frame">
-            <picture>
-              <source srcset="zhehaosun_pic.webp" type="image/webp">
-              <img src="zhehaosun_pic.png" alt="Zhehao Sun — Portrait" class="portrait-img" loading="lazy" decoding="async">
-            </picture>
-            <div class="portrait-glow"></div>
-          </div>
-        </div>
-        <div class="about-text">
-          <p>
-            I’m a <span class="highlight">game designer</span> and MA student in Interdisciplinary Graduate Studies
-            (<span class="highlight">Digital Arts &amp; Humanities</span>) at UBC Okanagan, supervised by Dr. Megan Smith. My research interests are
-            <span class="highlight">game mechanics</span> and <span class="highlight">player experience</span>,
-            together with procedural content generation and AI-assisted game design.
-          </p>
-          <p>
-            I hold a BFA in Interactive Design &amp; Game Development from SCAD, and I build when research needs a
-            playable form: <span class="highlight">Unreal</span>, Unity, WebGL, and shaders.
-          </p>
-          <p>
-            <a class="cv-button" href="Zhehao_Sun_CV.pdf" target="_blank" rel="noopener">View CV (PDF)</a>
-          </p>
-        </div>
-
-        <div class="timeline">
-          <div class="timeline-item">
-            <div class="timeline-date">2025 — Present</div>
-            <div class="timeline-school">UBC Okanagan</div>
-            <div class="timeline-degree">MA, IGS Digital Arts &amp; Humanities</div>
-            <div class="timeline-location">Kelowna, BC</div>
-          </div>
-          <div class="timeline-item">
-            <div class="timeline-date">2015 — 2018</div>
-            <div class="timeline-school">SCAD</div>
-            <div class="timeline-degree">BFA, Interactive Design &amp; Game Development</div>
-            <div class="timeline-location">Savannah, GA</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ======================== NEWS (optional; hide on mobile) ======================== -->
-    <section class="section news news--hide-mobile" id="news" aria-label="News">
-      <span class="section-label">02 — News</span>
-      <h2 class="section-title">
-        <span class="text-reveal"><span class="text-reveal-inner">News</span></span>
-      </h2>
-      <ul class="news-list">
-        <li class="news-item">
-          <span class="news-year">2026</span>
-          <span class="news-text">Presented at DiGRA 2026 (Ireland) on hyper-realism and the embodied simulation gap in VR game design.</span>
-        </li>
-        <li class="news-item">
-          <span class="news-year">2026</span>
-          <span class="news-text">Presented at HCII / HCI-Games 2026 (Montreal) on Soulslike challenge and flow.</span>
-        </li>
-      </ul>
-    </section>
-
-    <!-- ======================== RESEARCH ======================== -->
-    <section class="section research" id="research" data-bg="#0a0f1e">
-      <span class="section-label">03 — Research & Publications</span>
-      <h2 class="section-title">
-        <span class="text-reveal"><span class="text-reveal-inner">Academic Work</span></span>
-      </h2>
-
-      <div class="research-group">
-        <h3 class="research-category-heading">Conference Papers &amp; Book Chapters</h3>
-        <div class="research-list">
-          <!-- CHI PLAY Companion '26 — Scripted Loss -->
-          <div class="research-item">
-            <div class="research-title">
-              <span class="author-highlight">Sun, Z.</span>, Xu, Y., Zhen, C., &amp; Smith, M. (2026).
-              "You Were Never Meant to Win": A taxonomy of scripted loss in digital games.
-            </div>
-            <div class="research-venue">In <em>Companion Proceedings of CHI PLAY '26</em> (pp. 7–13). ACM.</div>
-            <div class="pub-doi"><a href="https://doi.org/10.1145/3800965.3834328" target="_blank" rel="noopener">DOI</a></div>
-            <div class="pub-tags"><span class="pub-tag conf">Work in Progress</span><span class="pub-tag conf">Conference</span></div>
-          </div>
-
-          <!-- DiGRA 2026 — Hyper-realism in VR -->
-          <div class="research-item">
-            <div class="research-title">
-              <span class="author-highlight">Sun, Z.</span> <span class="presenter-role">(Presenter)</span>, Xu, Y., Lasserre, P., Dulic, A., &amp; Smith, M. (2026).
-              Re-evaluating hyper-realism in virtual reality game design through the embodied simulation gap.
-            </div>
-            <div class="research-venue">Proceedings of the 2026 Digital Games Research Association Conference (DiGRA 2026). Ireland.</div>
-            <div class="pub-doi"><a href="https://doi.org/10.26503/dl.v2026i4.2997" target="_blank" rel="noopener">DOI</a></div>
-            <div class="pub-tags"><span class="pub-tag conf">Extended Abstract</span><span class="pub-tag conf">Conference</span></div>
-          </div>
-
-          <!-- Soulslike — Springer LNCS -->
-          <div class="research-item">
-            <div class="research-title">
-              <span class="author-highlight">Sun, Z.</span> <span class="presenter-role">(Presenter)</span>, Xu, Y., Zhen, C., Lin, Y.-S., Thorogood, M., Lasserre, P., Dulic, A., &amp; Smith, M. (2026).
-              Struggle as flow: Challenge, design, and experience in Soulslike games.
-            </div>
-            <div class="research-venue">Lecture Notes in Computer Science (HCI International 2026). Springer, Cham.</div>
-            <div class="pub-doi"><a href="https://doi.org/10.1007/978-3-032-30405-6_15" target="_blank" rel="noopener">DOI</a></div>
-            <div class="pub-tags"><span class="pub-tag chapter">Book Chapter</span><span class="pub-tag conf">Conference</span></div>
-          </div>
-
-          <!-- CHI PLAY Companion '26 — Sound as the Score -->
-          <div class="research-item">
-            <div class="research-title">
-              Zhen, C., Xu, Y., <span class="author-highlight">Sun, Z.</span>, Dulic, A., &amp; Thorogood, M. (2026).
-              Sound as the score: Designing progressive audio layering as embodied music reward.
-            </div>
-            <div class="research-venue">In <em>Companion Proceedings of CHI PLAY '26</em> (pp. 261–266). ACM.</div>
-            <div class="pub-doi"><a href="https://doi.org/10.1145/3800965.3834330" target="_blank" rel="noopener">DOI</a></div>
-            <div class="pub-tags"><span class="pub-tag conf">Work in Progress</span><span class="pub-tag conf">Conference</span></div>
-          </div>
-
-          <!-- Eco-Games Teacher -->
-          <div class="research-item">
-            <div class="research-title">
-              Xu, Y., <span class="author-highlight">Sun, Z.</span>, Lin, Y.-S., Lasserre, P., &amp; Dulic, A. (2026).
-              The absent teacher in eco-games: A theoretical framework for teacher integration in eco-games.
-            </div>
-            <div class="research-venue">Proceedings of the 2026 Digital Games Research Association Conference (DiGRA 2026). Ireland.</div>
-            <div class="pub-doi"><a href="https://doi.org/10.26503/dl.v2026i4.3002" target="_blank" rel="noopener">DOI</a></div>
-            <div class="pub-tags"><span class="pub-tag conf">Extended Abstract</span><span class="pub-tag conf">Conference</span></div>
-          </div>
-
-          <!-- Ecological Empathy — Springer LNCS -->
-          <div class="research-item">
-            <div class="research-title">
-              Xu, Y., <span class="author-highlight">Sun, Z.</span>, Zhen, C., Lin, Y.-S., Thorogood, M., Smith, M., Lasserre, P., &amp; Dulic, A. (2026).
-              Mapping ecological empathy: A semantic network analysis of player perceptions in 3D environmental education games.
-            </div>
-            <div class="research-venue">Lecture Notes in Computer Science (HCI International 2026). Springer, Cham.</div>
-            <div class="pub-doi"><a href="https://doi.org/10.1007/978-3-032-30405-6_16" target="_blank" rel="noopener">DOI</a></div>
-            <div class="pub-tags"><span class="pub-tag chapter">Book Chapter</span><span class="pub-tag conf">Conference</span></div>
-          </div>
-
-          <!-- Beaver World animation — Springer CCIS (HCII 2026 Posters) -->
-          <div class="research-item">
-            <div class="research-title">
-              Zhen, C., Xu, Y., Shindo Souto, C., <span class="author-highlight">Sun, Z.</span>, Lasserre, P., Dulic, A., &amp; Thorogood, M. (2026).
-              Animation design philosophy in 3D educational games: The development of Beaver World.
-            </div>
-            <div class="research-venue">Communications in Computer and Information Science (HCI International 2026 Posters). Springer, Cham.</div>
-            <div class="pub-doi"><a href="https://doi.org/10.1007/978-3-032-30816-0_41" target="_blank" rel="noopener">DOI</a></div>
-            <div class="pub-tags"><span class="pub-tag conf">Poster</span><span class="pub-tag conf">Conference</span></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="research-group">
-        <h3 class="research-category-heading">Journal Articles</h3>
-        <div class="research-list">
-          <!-- Journal Article -->
-          <div class="research-item">
-            <div class="research-title">
-              Xu, Y., <span class="author-highlight">Sun, Z.</span>, Zhen, C., Lin, Y.-S., Sarker, T. H., Thorogood, M., Lasserre, P., &amp; Dulic, A. (2026).
-              From engagement to resilience: A systematic review of game-based learning for environmental resilience.
-            </div>
-            <div class="research-venue">Sustainability, 18(5), 2305.</div>
-            <div class="pub-doi"><a href="https://doi.org/10.3390/su18052305" target="_blank" rel="noopener">DOI</a></div>
-            <div class="pub-tags"><span class="pub-tag journal">Journal</span></div>
-          </div>
-        </div>
-      </div>
-
-    </section>
-
-    <!-- ======================== WORKS ======================== -->
-    <section class="section works" id="works" data-bg="#0d1225">
-      <span class="section-label">04 — Selected Works</span>
-
-      <div class="works-header">
-        <div class="works-marquee">INTERACTIVE EXPERIENCES — GAME DESIGN — SHADER ART — ENVIRONMENT DESIGN — INTERACTIVE EXPERIENCES</div>
-      </div>
-
-      <h2 class="section-title">
-        <span class="text-reveal"><span class="text-reveal-inner">Featured Projects</span></span>
-      </h2>
-
-      <div class="works-grid">
-
-        <!-- Project: Wastescape -->
-        <article class="project-card" id="project-wastescape">
-          <div class="project-card-header">
-            <div class="project-card-image">
-              <img src="assets/images/projects/wastescape.webp" alt="Wastescape HUD design mock-up: status bars, tool slots, backpack and a salvage choice panel over the excavation view" decoding="async">
-            </div>
-            <div class="project-card-content">
-              <div class="project-card-category">MA Thesis Project · 2025 — Present</div>
-              <h3 class="project-card-title">Wastescape</h3>
-              <p class="project-card-desc">2D excavation roguelite game, built solo in Unity 6.5 (C#).</p>
-              <div class="project-card-tags">
-                <span class="tag">Unity</span>
-                <span class="tag">C#</span>
-                <span class="tag">Procedural Generation</span>
-                <span class="tag">HUD Design</span>
-              </div>
-            </div>
-          </div>
-          <div class="project-gallery" hidden>
-            <a href="assets/images/projects/wastescape/hud-field-instrument.webp" data-caption="Wastescape: HUD design, Field Instrument (Figma)"></a>
-            <a href="assets/images/projects/wastescape/backpack.webp" data-caption="Wastescape: backpack screen design (Figma)"></a>
-            <a href="assets/images/projects/wastescape/hud-robot-os.webp" data-caption="Wastescape: HUD design, Robot OS variant (Figma)"></a>
-            <a href="assets/images/projects/wastescape/cover.webp" data-caption="Wastescape: cover art"></a>
-          </div>
-          <div class="project-detail">
-            <div class="project-detail-content">
-              <p class="project-detail-text">
-                Deterministic procedural terrain generation, grid locomotion physics, hazard chain reactions,
-                and an artifact archive system.
-              </p>
-              <div class="project-detail-links">
-                <a href="https://zhehaosun717.itch.io/wastescape" class="project-link" target="_blank" rel="noopener">Play in browser (itch.io)</a>
-              </div>
-            </div>
-          </div>
-        </article>
-
-        <!-- Project: Beaver World -->
-        <article class="project-card" id="project-beaver-world">
-          <div class="project-card-header">
-            <div class="project-card-image">
-              <video src="assets/images/projects/beaver-world-menu.mp4" poster="assets/images/projects/beaver-world-menu-poster.webp" autoplay loop muted playsinline preload="metadata" aria-label="Beaver World main menu: the title and menu buttons over a live 3D riverside scene at sunset"></video>
-            </div>
-            <div class="project-card-content">
-              <div class="project-card-category">UBC Okanagan · Work Study · 2026 — Present</div>
-              <h3 class="project-card-title">Beaver World</h3>
-              <p class="project-card-desc">Educational 3D game about beavers and water stewardship in the Okanagan. Team project; my role: Technical Artist / Developer.</p>
-              <div class="project-card-tags">
-                <span class="tag">Unity HDRP</span>
-                <span class="tag">Procedural Generation</span>
-                <span class="tag">Optimization</span>
-              </div>
-            </div>
-          </div>
-          <div class="project-gallery" hidden>
-            <a href="assets/images/projects/beaver-world/main-menu.webp" data-caption="Beaver World: main menu"></a>
-            <a href="assets/images/projects/beaver-world/cycle1-burnt-forest.webp" data-caption="Beaver World: cycle 1, burnt forest after the wildfire"></a>
-            <a href="assets/images/projects/beaver-world/cycle1-river.webp" data-caption="Beaver World: cycle 1, the river after the wildfire"></a>
-            <a href="assets/images/projects/beaver-world/cycle2-first-regrowth.webp" data-caption="Beaver World: cycle 2, first regrowth"></a>
-            <a href="assets/images/projects/beaver-world/cycle3-shrubs-return.webp" data-caption="Beaver World: cycle 3, shrubs return"></a>
-            <a href="assets/images/projects/beaver-world/cycle4-wetland.webp" data-caption="Beaver World: cycle 4, wetland"></a>
-            <a href="assets/images/projects/beaver-world/recovery-series.webp" data-caption="Beaver World: the same viewpoint over cycles 1 to 4"></a>
-          </div>
-          <div class="project-detail">
-            <div class="project-detail-content">
-              <p class="project-detail-text">
-                Built a procedural vegetation generator that fills five 4 km² scenes with trees, shrubs and grass
-                from per-scene ecological rules. Reduced triangles per frame from 255 M to about 40 M and halved
-                texture memory (3.5 GB to 1.7 GB). Created the wildfire visuals and post-fire regrowth, and
-                designed the main menu with its live 3D background scene.
-              </p>
-              <div class="project-detail-links">
-                <a href="https://digitalmedia.ok.ubc.ca/beaverworld/" class="project-link" target="_blank" rel="noopener">Project website</a>
-              </div>
-            </div>
-          </div>
-        </article>
-
-        <!-- Project: Destination: Imagination -->
-        <article class="project-card" id="project-game">
-          <div class="project-card-header">
-            <div class="project-card-image">
-              <img src="assets/images/projects/2.avif" alt="Destination: Imagination, the VR ride on stage at SCAD Day 2018" decoding="async">
-            </div>
-            <div class="project-card-content">
-              <div class="project-card-category">VR · SCAD · 2018</div>
-              <h3 class="project-card-title">Destination: Imagination</h3>
-              <p class="project-card-desc">VR entertainment ride for the 2018 SCAD Day exhibition, built in Unreal Engine by a student team.</p>
-              <div class="project-card-tags">
-                <span class="tag">Unreal Engine</span>
-                <span class="tag">VR</span>
-                <span class="tag">Environment Art</span>
-              </div>
-            </div>
-          </div>
-          <div class="project-gallery" hidden>
-            <a href="assets/images/projects/destination-imagination/stage.webp" data-caption="Destination: Imagination: the stage set at SCAD Day 2018"></a>
-            <a href="assets/images/projects/destination-imagination/performer.webp" data-caption="Destination: Imagination: performer on the stage set"></a>
-            <a href="assets/images/projects/destination-imagination/stage-blue.webp" data-caption="Destination: Imagination: the stage set"></a>
-            <a href="assets/images/projects/destination-imagination/entrance.webp" data-caption="Destination: Imagination: the entrance"></a>
-            <a href="assets/images/projects/destination-imagination/vr-frame.webp" data-caption="Destination: Imagination: frame from the VR ride"></a>
-          </div>
-          <div class="project-detail">
-            <div class="project-detail-content">
-              <p class="project-detail-text">
-                A virtual amusement ride that takes visitors on a journey into space. As an environment artist
-                I built the sci-fi cockpit of the spaceship, matched to the physical set made by the production
-                design team.
-              </p>
-              <div class="project-detail-links">
-                <a href="https://www.unrealengine.com/en-US/developer-interviews/unreal-engine-fuels-destination-imagination-virtual-reality-immersive-experience-at-scad" class="project-link" target="_blank" rel="noopener">Featured by Unreal Engine</a>
-                <a href="https://www.youtube.com/watch?v=B1sQxhigy3Q" class="project-link" target="_blank" rel="noopener">Watch video (YouTube)</a>
-              </div>
-            </div>
-          </div>
-        </article>
-
-        <!-- Project: Material Transition Study -->
-        <article class="project-card" id="project-unreal">
-          <div class="project-card-header">
-            <div class="project-card-image">
-              <img src="assets/images/projects/1.avif" alt="Unreal Engine material graph for the material transition study" decoding="async">
-            </div>
-            <div class="project-card-content">
-              <div class="project-card-category">Unreal Engine 4 · SCAD</div>
-              <h3 class="project-card-title">Material Transition Study</h3>
-              <p class="project-card-desc">A real-time material that blends a metal surface from rusted to new.</p>
-              <div class="project-card-tags">
-                <span class="tag">Materials</span>
-                <span class="tag">VFX</span>
-              </div>
-            </div>
-          </div>
-          <div class="project-gallery" hidden>
-            <a href="assets/images/projects/material-transition/model-sheet.webp" data-caption="Material Transition Study: model sheet, new and rusty"></a>
-            <a href="assets/images/projects/material-transition/rusty.webp" data-caption="Material Transition Study: rusty state"></a>
-            <a href="assets/images/projects/material-transition/transition.webp" data-caption="Material Transition Study: during the transition"></a>
-            <a href="assets/images/projects/material-transition/new.webp" data-caption="Material Transition Study: new state"></a>
-            <a href="assets/images/projects/material-transition/material-graph.webp" data-caption="Material Transition Study: Unreal material graph"></a>
-            <a href="assets/images/projects/material-transition/scene.webp" data-caption="Material Transition Study: scene"></a>
-          </div>
-          <div class="project-detail">
-            <div class="project-detail-content">
-              <div class="project-detail-links">
-                <a href="https://www.youtube.com/watch?v=BDX7q1saCNw" class="project-link" target="_blank" rel="noopener">Watch video (YouTube)</a>
-              </div>
-            </div>
-          </div>
-        </article>
-
-      </div>
-    </section>
-
-    <!-- ======================== CV ======================== -->
-    <section class="cv-section" id="cv">
-      <span class="cv-section-label">05 — CV</span>
-      <h2 class="cv-section-title">Curriculum Vitae</h2>
-      <a class="cv-button" href="Zhehao_Sun_CV.pdf" target="_blank" rel="noopener">View CV (PDF)</a>
-    </section>
-
-    <!-- ======================== CONTACT ======================== -->
-    <section class="section contact" id="contact">
-      <span class="section-label">06 — Connect</span>
-
-      <div class="social-links">
-        <!-- Email -->
-        <a href="mailto:zhehaosun717@hotmail.com" class="social-link" aria-label="Email" title="Email">
-          <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>
-        </a>
-        <!-- LinkedIn -->
-        <a href="https://www.linkedin.com/in/zhehao-s-6256235b/" class="social-link" aria-label="LinkedIn" title="LinkedIn" target="_blank" rel="noopener">
-          <svg viewBox="0 0 24 24"><path d="M19 3a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h14m-.5 15.5v-5.3a3.26 3.26 0 00-3.26-3.26c-.85 0-1.84.52-2.32 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 011.4 1.4v4.93h2.79M6.88 8.56a1.68 1.68 0 001.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 00-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z"/></svg>
-        </a>
-        <!-- GitHub -->
-        <a href="https://github.com/zhehaosun717" class="social-link" aria-label="GitHub" title="GitHub">
-          <svg viewBox="0 0 24 24"><path d="M12 2A10 10 0 002 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/></svg>
-        </a>
-        <!-- Google Scholar -->
-        <a href="https://scholar.google.com/citations?user=uTr21iwAAAAJ&hl=en" class="social-link" aria-label="Google Scholar" title="Google Scholar" target="_blank" rel="noopener">
-          <svg viewBox="0 0 24 24"><path d="M5.242 13.769L0 9.5 12 0l12 9.5-5.242 4.269C17.548 11.249 14.978 9.5 12 9.5c-2.977 0-5.548 1.748-6.758 4.269zM12 10a7 7 0 107 7 7 7 0 00-7-7z"/></svg>
-        </a>
-        <!-- ORCID -->
-        <a href="https://orcid.org/0009-0004-7790-6713" class="social-link" aria-label="ORCID" title="ORCID" target="_blank" rel="noopener">
-          <svg viewBox="0 0 24 24"><path d="M12 0C5.372 0 0 5.372 0 12s5.372 12 12 12 12-5.372 12-12S18.628 0 12 0zM7.369 4.378c.525 0 .947.431.947.947s-.422.947-.947.947a.95.95 0 01-.947-.947c0-.525.422-.947.947-.947zm-.722 3.038h1.444v10.041H6.647V7.416zm3.562 0h3.9c3.712 0 5.344 2.653 5.344 5.025 0 2.578-2.016 5.025-5.325 5.025h-3.919V7.416zm1.444 1.303v7.444h2.297c3.272 0 4.022-2.484 4.022-3.722 0-1.847-1.188-3.722-3.931-3.722h-2.388z"/></svg>
-        </a>
-      </div>
-
-      <p class="contact-email">
-        <a href="mailto:zhehaosun717@hotmail.com">zhehaosun717@hotmail.com</a>
-      </p>
-    </section>
-
-    <!-- Footer -->
-    <footer class="footer">
-      <p>© 2026 Zhehao Sun. All rights reserved.</p>
-    </footer>
-
-  </div>
-
-  <!-- Scripts -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollToPlugin.min.js"></script>
-  <script src="https://unpkg.com/lenis@1.1.18/dist/lenis.min.js"></script>
-  <script type="module" src="js/shader-background.js"></script>
-  <script src="js/fluid-distortion.js"></script>
-  <script src="js/scroll-animations.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/gallery.js"></script>
-
+
 </body>
 </html>
