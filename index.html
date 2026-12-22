@@ -39,11 +39,12 @@
   </script>
   <link rel="preload" as="font" href="./fonts/jersey-10.woff2" type="font/woff2" crossorigin>
   <link rel="preload" as="image" href="./media/studio-lcd.webp">
-  <script type="module" crossorigin src="./assets/main-DQRVEGJK.js"></script>
+  <script type="module" crossorigin src="./assets/main-Djvxug0r.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/preload-helper-B5U0W3t5.js">
-  <link rel="modulepreload" crossorigin href="./assets/urlState-DBeaL87-.js">
+  <link rel="modulepreload" crossorigin href="./assets/urlState-Com1EQsl.js">
   <link rel="modulepreload" crossorigin href="./assets/lake-CxvLT5tk.js">
   <link rel="stylesheet" crossorigin href="./assets/urlState-CXeLwuYj.css">
+  <link rel="stylesheet" crossorigin href="./assets/main-gw4YnipK.css">
 </head>
 <body>
   <a href="#reader-heading" class="skip-link visually-hidden">Skip to main content</a>
@@ -79,6 +80,13 @@
     };`,u=URL.createObjectURL(new Blob([i],{type:"text/javascript"}));let A;try{E=new Worker(u,{name:"Sunami"}),E.onmessage=C=>Z(C.data),E.onerror=J,A=P.transferControlToOffscreen(),E.postMessage({surface:A,geometry:Y,full:z==="full"},[A]);return}catch{if(E?.terminate(),A)return J()}finally{URL.revokeObjectURL(u)}}try{s0(P,i0,Y,z==="full",i=>{e0=requestAnimationFrame(u=>{try{i(u)}catch{J()}})},Z)}catch{J()}})();
 </script>
 
+  <div id="touch-dock">
+    <button type="button" id="touch-start" hidden>Press Start</button>
+    <button type="button" id="touch-zoom">Zoom in</button>
+    <button type="button" id="touch-skip" aria-label="Skip cartridge animation">Skip ▸▸</button>
+    <button type="button" id="touch-cancel">Back</button>
+    <button type="button" id="touch-insert" hidden></button>
+  </div>
   <main class="reader-overlay su-ui" id="reader-overlay" data-screen-theme="dark" hidden tabindex="-1">
   <dialog id="work-dialog" class="work-dialog" data-screen-theme="dark" closedby="any" aria-labelledby="work-dialog-title">
     <div class="work-dialog-shell" id="work-dialog-shell"></div>
